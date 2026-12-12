@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OriginWeb — Scientific Workbook & Graphing Workbench</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Zone 0: Slim Top Project & File Utility Bar -->
+      <header id="menubar-root"></header>
+
+      <!-- Middle Row: Left Vertical Toolbar + Center Viewport + Right Inspector -->
+      <main id="workspace-main">
+        <!-- Zone 1: Context-Adaptive Left Vertical Toolbar -->
+        <nav id="left-toolbar-root"></nav>
+
+        <!-- Zone 2: Center Document Viewport (Workbook Grid OR Graph Canvas) -->
+        <section id="center-viewport">
+          <div id="workbook-root" class="viewport-pane"></div>
+          <div id="graph-stage" class="viewport-pane hidden">
+            <div id="layer-switcher-root"></div>
+            <canvas id="plot-canvas"></canvas>
+          </div>
+        </section>
+
+        <!-- Zone 3: Right Contextual Property Inspector -->
+        <aside id="inspector-root"></aside>
+      </main>
+
+      <!-- Zone 4: Primary Bottom Bar (Plotting & Graph Actions) -->
+      <section id="plotbar-root"></section>
+
+      <!-- Zone 5: Secondary Bottom Bar (Document Tab Strip) -->
+      <section id="tabbar-root"></section>
+
+      <!-- Telemetry & Coordinate Readout Footer -->
+      <footer id="statusbar-root"></footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
