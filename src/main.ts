@@ -1,4 +1,4 @@
-import './styles.css';
+﻿import './styles.css';
 import { DisplayList } from './core/coordinates';
 import { DataStore } from './engines/data/DataStore';
 import { StyleResolver } from './engines/property/StyleResolver';
@@ -123,7 +123,7 @@ function bootstrap(): void {
     getDisplayList: () => lastDisplayList!,
     onExportPng: () => {
       if (!lastDisplayList) return;
-      const name = store.getActiveGraph()?.name ?? 'OriginWeb_Plot';
+      const name = store.getActiveGraph()?.name ?? 'WebPlot_Figure';
       void downloadPngFile(lastDisplayList, `${name}_300dpi.png`, 300);
     },
     onOpenAnalysis: (mode) => analysisDialog.open(mode),

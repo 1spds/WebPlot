@@ -1,4 +1,4 @@
-import { GraphPage } from '../../core/coordinates';
+﻿import { GraphPage } from '../../core/coordinates';
 import { makeColumnDataKey, ProjectStore } from '../../core/ProjectStore';
 import { ProjectSnapshot, WorkbookDoc } from '../../core/types';
 import { DataStore } from './DataStore';
@@ -18,7 +18,7 @@ export function deserializeProjectFromJson(rawJson: string): ProjectSnapshot {
     typeof parsed.columns !== 'object' ||
     parsed.columns === null
   ) {
-    throw new Error('Invalid OriginWeb project file (.owp.json).');
+    throw new Error('Invalid WebPlot project file (.wp.json).');
   }
 
   const normalizedBooks: WorkbookDoc[] = parsed.workbooks.map((book) => ({
@@ -156,7 +156,7 @@ export function createInitialDemoProject(dataStore: DataStore): ProjectStore {
                 role: 'YErr',
                 longName: 'Uncertainty',
                 units: 'V',
-                comments: '±1σ sensor noise',
+                comments: 'Â±1Ïƒ sensor noise',
               },
             ],
           },

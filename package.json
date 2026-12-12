@@ -1,5 +1,5 @@
-{
-  "name": "x_wl",
+﻿{
+  "name": "webplot",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -17,3 +17,4 @@
     "katex": "^0.19.1"
   }
 }
+

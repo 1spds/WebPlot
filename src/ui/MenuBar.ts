@@ -1,4 +1,4 @@
-import { ProjectStore } from '../core/ProjectStore';
+﻿import { ProjectStore } from '../core/ProjectStore';
 import { importCsvToNewWorkbook } from '../engines/data/CsvImporter';
 import { DataStore } from '../engines/data/DataStore';
 import {
@@ -40,7 +40,7 @@ export class MenuBar {
 
     const brand = document.createElement('div');
     brand.className = 'menubar-brand';
-    brand.textContent = 'OriginWeb v0.4';
+    brand.textContent = 'WebPlot v0.4.1';
     this.container.appendChild(brand);
 
     // File & Data group
@@ -171,7 +171,7 @@ export class MenuBar {
 
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'originweb-project.owp.json';
+    a.download = 'webplot-project.wp.json';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
