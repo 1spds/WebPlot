@@ -54,9 +54,6 @@ Vite will print the local URL (typically `http://localhost:5173`).
 ```text
 .
 ├── .github/                  # CI workflow and PR template
-├── docs/                     # Architecture history, fix notes, UI sketches, and sample exports
-│   ├── examples/             # Sample PNG/SVG exports and legacy .owp.json project
-│   └── image/v4_fixes/       # Screenshots referenced by docs/v4_fixes.md
 ├── index.html                # App entry HTML
 ├── package.json              # Scripts and dependencies (KaTeX, Vite, TypeScript)
 ├── tsconfig.json             # Strict TypeScript compiler configuration
@@ -80,9 +77,5 @@ Vite will print the local URL (typically `http://localhost:5173`).
 
 ## Documentation
 
-- [docs/README.md](docs/README.md) — Index of design docs, fix notes, and example outputs
-- [docs/layout.md](docs/layout.md) — Architectural evolution from v0.2 to v0.4.1
-- [docs/v4_fixes.md](docs/v4_fixes.md) — Issue notes tracked for v0.4.1
-- [docs/ui_plan.md](docs/ui_plan.md) — Draft v0.5 UI & top bar design notes (Excalidraw/Obsidian)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Module boundaries, coding conventions, and PR workflow
 - [CHANGELOG.md](CHANGELOG.md) — Version summary

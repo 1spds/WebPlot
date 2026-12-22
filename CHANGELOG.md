@@ -1,14 +1,14 @@
 # Changelog
 
-Summary of notable milestones reconstructed from [docs/layout.md](docs/layout.md) and git history.
+Summary of notable milestones reconstructed from git history and release notes.
 
 ## Unreleased
 
 ### Repository Cleanup
 - Normalized all text files to UTF-8 (no BOM) and LF line endings; added `.gitattributes` and `.editorconfig`.
 - Updated `.gitignore` to exclude `.obsidian/`, editor state, OS artifacts, logs, and build artifacts.
-- Reorganized stray root `image/` into `docs/image/` (restoring `docs/v4_fixes.md` image links) and moved sample exports into `docs/examples/`.
-- Added `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/README.md`, and GitHub CI workflow (`.github/workflows/ci.yml`).
+- Added `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub CI workflow (`.github/workflows/ci.yml`).
+- Moved local working notes and design drafts (`docs/`) out of version control.
 - Aligned `package.json` version to `0.4.1`, added `typecheck` script, and updated remaining `OriginWeb` / `.owp.json` defaults while keeping legacy `.owp.json` import support.
 - Fixed UTF-8 mojibake (`±1σ sensor noise`) in demo project data (`src/engines/data/ProjectSerializer.ts`).
 

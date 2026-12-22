@@ -10,8 +10,9 @@ dist/
 !.env.example
 *.local
 
-# Editor and vault state
+# Editor, vault state, and local working notes
 .obsidian/
+docs/
 .vscode/
 .idea/
 *.swp
