@@ -1,5 +1,28 @@
-﻿node_modules/
+# Dependencies and build output
+node_modules/
 dist/
 .vite/
-.DS_Store
+*.tsbuildinfo
+
+# Local environment files
+.env
+.env.*
+!.env.example
 *.local
+
+# Editor and vault state
+.obsidian/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and test artifacts
+*.log
+coverage/

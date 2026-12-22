@@ -1,4 +1,4 @@
-﻿import './styles.css';
+import './styles.css';
 import { DisplayList } from './core/coordinates';
 import { DataStore } from './engines/data/DataStore';
 import { StyleResolver } from './engines/property/StyleResolver';

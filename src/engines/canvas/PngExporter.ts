@@ -33,7 +33,7 @@ export const exportToPng = exportDisplayListToPngBlob;
 
 export async function downloadPng(
   displayList: DisplayList,
-  filename = 'OriginWeb_Graph_300dpi.png',
+  filename = 'WebPlot_Graph_300dpi.png',
   dpi = 300
 ): Promise<void> {
   const blob = await exportDisplayListToPngBlob(displayList, dpi);

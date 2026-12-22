@@ -1,4 +1,4 @@
-﻿import { GraphPage } from '../../core/coordinates';
+import { GraphPage } from '../../core/coordinates';
 import { makeColumnDataKey, ProjectStore } from '../../core/ProjectStore';
 import { ProjectSnapshot, WorkbookDoc } from '../../core/types';
 import { DataStore } from './DataStore';
@@ -156,7 +156,7 @@ export function createInitialDemoProject(dataStore: DataStore): ProjectStore {
                 role: 'YErr',
                 longName: 'Uncertainty',
                 units: 'V',
-                comments: 'Â±1Ïƒ sensor noise',
+                comments: '±1σ sensor noise',
               },
             ],
           },

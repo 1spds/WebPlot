@@ -172,7 +172,7 @@ export const exportToSvg = exportDisplayListToSvg;
 
 export function downloadSvg(
   displayList: DisplayList,
-  filename = 'OriginWeb_Graph.svg'
+  filename = 'WebPlot_Graph.svg'
 ): void {
   const svgStr = exportDisplayListToSvg(displayList);
   const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });

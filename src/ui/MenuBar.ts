@@ -1,4 +1,4 @@
-﻿import { ProjectStore } from '../core/ProjectStore';
+import { ProjectStore } from '../core/ProjectStore';
 import { importCsvToNewWorkbook } from '../engines/data/CsvImporter';
 import { DataStore } from '../engines/data/DataStore';
 import {
@@ -65,19 +65,19 @@ export class MenuBar {
 
     const saveBtn = this.makeButton(
       'Save Project',
-      'Download complete workspace (.owp.json)',
+      'Download complete workspace (.wp.json)',
       () => this.handleSaveProject()
     );
 
     this.projectInput = document.createElement('input');
     this.projectInput.type = 'file';
-    this.projectInput.accept = '.json,.owp.json';
+    this.projectInput.accept = '.json,.wp.json,.owp.json';
     this.projectInput.style.display = 'none';
     this.projectInput.addEventListener('change', () => this.handleOpenProject());
 
     const openBtn = this.makeButton(
       'Open Project',
-      'Restore a saved .owp.json workspace',
+      'Restore a saved .wp.json (or legacy .owp.json) workspace',
       () => this.projectInput.click()
     );
 
