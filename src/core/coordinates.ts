@@ -8,7 +8,7 @@ export type AxisScale = ScaleType;
 export type AxisPosition = 'bottom' | 'top' | 'left' | 'right';
 export type TickDirection = 'in' | 'out' | 'both' | 'none';
 export type LineDashPattern = 'solid' | 'dashed' | 'dotted' | 'dash-dot';
-export type SeriesPlotType = 'line' | 'scatter' | 'line-symbol' | 'column' | 'area';
+export type SeriesPlotType = 'line' | 'scatter' | 'line-symbol' | 'column' | 'area' | 'contour' | 'surface';
 export type TextAlignMode = 'left' | 'center' | 'right' | 'start' | 'end';
 export type TextBaselineMode =
   | 'top'
@@ -32,6 +32,7 @@ export interface AxisSpec {
   position?: AxisPosition;
   tickDirection?: TickDirection;
   minorTicks?: number;
+  majorStep?: number;
 }
 
 export interface LayerLinkSpec {
@@ -66,12 +67,17 @@ export interface SeriesNode {
   sheetId?: string;
   xCol: string;
   yCol: string;
+  zCol?: string;
   yErrCol?: string;
   xErrCol?: string;
   ciLowerCol?: string;
   ciUpperCol?: string;
   plotType?: SeriesPlotType;
   styleOverrides?: Partial<SeriesStyle>;
+  highlightedIndices?: number[];
+  highlightColor?: string;
+  surfaceAzimuth?: number;
+  surfaceElevation?: number;
 }
 
 export interface AnnotationStyle {

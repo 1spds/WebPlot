@@ -35,15 +35,23 @@ export interface DocumentTab {
 
 export type ToolMode =
   | 'select'
+  | 'scale-in'
+  | 'scale-out'
   | 'draw-arrow'
   | 'draw-line'
   | 'add-text'
+  | 'add-equation'
   | 'data-reader'
+  | 'data-highlight'
+  | 'surface-rotate'
   | 'range-select';
 
 export type PlotPreset =
   | 'line'
   | 'scatter'
+  | 'error-bar'
+  | 'contour'
+  | 'surface'
   | 'line-symbol'
   | 'double-y'
   | 'stacked-panels'
@@ -102,6 +110,8 @@ export type ProjectCommand =
   | { type: 'DELETE_SHEET'; bookId: string; sheetId: string }
   | { type: 'RENAME_TAB'; tabId: string; title: string }
   | { type: 'CLOSE_TAB'; tabId: string }
+  | { type: 'ADD_ROWS'; bookId: string; sheetId: string; count: number }
+  | { type: 'CLEAR_SHEET'; bookId: string; sheetId: string }
   | { type: 'CREATE_GRAPH'; graph: GraphPage }
   | {
       type: 'ADD_COLUMN';

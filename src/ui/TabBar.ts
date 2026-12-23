@@ -3,10 +3,12 @@ import { ProjectStore } from '../core/ProjectStore';
 export class TabBar {
   private container: HTMLElement;
   private store: ProjectStore;
+  private onActivateProject: () => void;
 
-  constructor(options: { container: HTMLElement; store: ProjectStore }) {
+  constructor(options: { container: HTMLElement; store: ProjectStore; onActivateProject?: () => void }) {
     this.container = options.container;
     this.store = options.store;
+    this.onActivateProject = options.onActivateProject ?? (() => undefined);
 
     this.render();
     this.store.subscribe((reason) => {
@@ -39,6 +41,7 @@ export class TabBar {
       tabEl.append(kindTag, titleSpan);
 
       tabEl.addEventListener('click', () => {
+        this.onActivateProject();
         this.store.setActiveTab(tab.id);
       });
 

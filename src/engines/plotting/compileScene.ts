@@ -90,15 +90,9 @@ const DEFAULT_THEME: ThemeStyle = {
 function resolveSeriesStyle(
   series: SeriesNode,
   index: number,
-  theme: ThemeStyle
+  resolver: StyleResolver
 ): SeriesStyle {
-  const cycleColor = theme.colorCycle[index % theme.colorCycle.length];
-  return {
-    ...theme.series,
-    strokeColor: cycleColor,
-    markerFill: cycleColor,
-    ...series.styleOverrides,
-  };
+  return resolver.resolveSeriesStyle(series, index);
 }
 
 function resolveLayerStyle(theme: ThemeStyle): LayerStyle {
@@ -144,11 +138,11 @@ function resolveTableStyle(node: TableNode, theme: ThemeStyle): TableStyle {
   };
 }
 
-function generateTicks(min: number, max: number, count = 6): number[] {
+function generateTicks(min: number, max: number, count = 6, requestedStep?: number): number[] {
   if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
     return [min];
   }
-  const rawStep = (max - min) / Math.max(1, count - 1);
+  const rawStep = requestedStep && requestedStep > 0 ? requestedStep : (max - min) / Math.max(1, count - 1);
   const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
   const norm = rawStep / mag;
   let niceNorm = 1;
@@ -157,7 +151,9 @@ function generateTicks(min: number, max: number, count = 6): number[] {
   else if (norm > 2) niceNorm = 2.5;
   else if (norm > 1) niceNorm = 2;
 
-  const step = niceNorm * mag;
+  const step = requestedStep && requestedStep > 0
+    ? Math.max(requestedStep, (max - min) / 5000)
+    : niceNorm * mag;
   const start = Math.ceil(min / step) * step;
   const ticks: number[] = [];
   for (let v = start; v <= max + step * 1e-6; v += step) {
@@ -197,11 +193,91 @@ function findColumnData(
   return record.data ?? record.values;
 }
 
+function compileContour(series: SeriesNode, layer: GraphLayer, xData: Float64Array, yData: Float64Array, zData: Float64Array, out: RenderPrimitive[]): void {
+  const count = Math.min(xData.length, yData.length, zData.length);
+  const xs = new Set<number>(); const ys = new Set<number>();
+  const points = new Map<string, { sum: number; count: number }>();
+  for (let i = 0; i < count; i++) {
+    if (!Number.isFinite(xData[i]) || !Number.isFinite(yData[i]) || !Number.isFinite(zData[i])) continue;
+    xs.add(xData[i]); ys.add(yData[i]); const key = `${xData[i]}|${yData[i]}`;
+    const current = points.get(key) ?? { sum: 0, count: 0 }; current.sum += zData[i]; current.count++; points.set(key, current);
+  }
+  const xVals = [...xs].sort((a, b) => a - b); const yVals = [...ys].sort((a, b) => a - b);
+  if (xVals.length < 2 || yVals.length < 2 || xVals.length * yVals.length > 40000) return;
+  const grid = (x: number, y: number): number => { const value = points.get(`${x}|${y}`); return value ? value.sum / value.count : NaN; };
+  let zMin = Infinity; let zMax = -Infinity;
+  for (const value of points.values()) { const z = value.sum / value.count; zMin = Math.min(zMin, z); zMax = Math.max(zMax, z); }
+  if (!Number.isFinite(zMin) || zMax <= zMin) return;
+  const levels = Array.from({ length: 8 }, (_, index) => zMin + (zMax - zMin) * (index + 1) / 9);
+  const color = (index: number): string => {
+    const t = index / Math.max(1, levels.length - 1); const red = Math.round(45 + 205 * t); const blue = Math.round(220 - 165 * t); const green = Math.round(105 + 55 * (1 - Math.abs(t - 0.5) * 2));
+    return `#${[red, green, blue].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+  };
+  for (let yi = 0; yi < yVals.length - 1; yi++) for (let xi = 0; xi < xVals.length - 1; xi++) {
+    const x0 = xVals[xi]; const x1 = xVals[xi + 1]; const y0 = yVals[yi]; const y1 = yVals[yi + 1];
+    const values = [grid(x0, y0), grid(x1, y0), grid(x1, y1), grid(x0, y1)];
+    if (values.some((value) => !Number.isFinite(value))) continue;
+    const coords: Array<[number, number]> = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    for (let li = 0; li < levels.length; li++) {
+      const level = levels[li]; const crossings: Array<[number, number]> = [];
+      for (let edge = 0; edge < 4; edge++) {
+        const next = (edge + 1) % 4; const va = values[edge]; const vb = values[next];
+        if ((va < level) === (vb < level)) continue;
+        const t = (level - va) / (vb - va); crossings.push([coords[edge][0] + t * (coords[next][0] - coords[edge][0]), coords[edge][1] + t * (coords[next][1] - coords[edge][1])]);
+      }
+      for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
+        const p1 = crossings[pair]; const p2 = crossings[pair + 1];
+        const x1p = layer.rect.x + forwardScale(p1[0], layer.xAxis) * layer.rect.width;
+        const y1p = layer.rect.y + (1 - forwardScale(p1[1], layer.yAxis)) * layer.rect.height;
+        const x2p = layer.rect.x + forwardScale(p2[0], layer.xAxis) * layer.rect.width;
+        const y2p = layer.rect.y + (1 - forwardScale(p2[1], layer.yAxis)) * layer.rect.height;
+        out.push({ kind: 'line', nodeId: series.id, layerId: layer.id, role: 'data', x1: x1p, y1: y1p, x2: x2p, y2: y2p, stroke: color(li), strokeWidth: 1.5, clipToLayer: true });
+      }
+    }
+  }
+}
+
+function compileSurface(series: SeriesNode, layer: GraphLayer, xData: Float64Array, yData: Float64Array, zData: Float64Array, out: RenderPrimitive[]): void {
+  const count = Math.min(xData.length, yData.length, zData.length); const xs = new Set<number>(); const ys = new Set<number>();
+  const values = new Map<string, { sum: number; count: number }>();
+  for (let i = 0; i < count; i++) {
+    if (![xData[i], yData[i], zData[i]].every(Number.isFinite)) continue;
+    xs.add(xData[i]); ys.add(yData[i]); const key = `${xData[i]}|${yData[i]}`; const cell = values.get(key) ?? { sum: 0, count: 0 }; cell.sum += zData[i]; cell.count++; values.set(key, cell);
+  }
+  const xv = [...xs].sort((a, b) => a - b); const yv = [...ys].sort((a, b) => a - b);
+  if (xv.length < 2 || yv.length < 2 || xv.length * yv.length > 40000) return;
+  const get = (x: number, y: number): number => { const cell = values.get(`${x}|${y}`); return cell ? cell.sum / cell.count : NaN; };
+  const all = [...values.values()].map((cell) => cell.sum / cell.count); const zMin = Math.min(...all); const zMax = Math.max(...all);
+  if (!Number.isFinite(zMin) || zMax <= zMin) return;
+  const azimuth = series.surfaceAzimuth ?? -0.7; const elevation = series.surfaceElevation ?? 0.65;
+  const project = (x: number, y: number, z: number): [number, number] => {
+    const nx = (x - xv[0]) / (xv[xv.length - 1] - xv[0]) - 0.5; const ny = (y - yv[0]) / (yv[yv.length - 1] - yv[0]) - 0.5; const nz = (z - zMin) / (zMax - zMin) - 0.5;
+    const horizontal = Math.cos(azimuth) * nx - Math.sin(azimuth) * ny;
+    const depth = Math.sin(azimuth) * nx + Math.cos(azimuth) * ny;
+    const vertical = Math.sin(elevation) * depth - Math.cos(elevation) * nz;
+    return [layer.rect.x + layer.rect.width * (0.5 + horizontal * 0.62), layer.rect.y + layer.rect.height * (0.5 - vertical * 0.62)];
+  };
+  const cells: Array<{ depth: number; points: Float64Array; fill: string }> = [];
+  for (let yi = 0; yi < yv.length - 1; yi++) for (let xi = 0; xi < xv.length - 1; xi++) {
+    const x0 = xv[xi]; const x1 = xv[xi + 1]; const y0 = yv[yi]; const y1 = yv[yi + 1];
+    const z = [get(x0, y0), get(x1, y0), get(x1, y1), get(x0, y1)]; if (z.some((value) => !Number.isFinite(value))) continue;
+    const normalized = Math.max(0, Math.min(1, (z.reduce((sum, value) => sum + value, 0) / 4 - zMin) / (zMax - zMin)));
+    const red = Math.round(35 + 215 * normalized); const blue = Math.round(220 - 180 * normalized); const green = Math.round(130 - 45 * Math.abs(normalized - 0.5) * 2);
+    const pts = [project(x0, y0, z[0]), project(x1, y0, z[1]), project(x1, y1, z[2]), project(x0, y1, z[3])];
+    const nx = ((x0 + x1) * 0.5 - xv[0]) / (xv[xv.length - 1] - xv[0]) - 0.5;
+    const ny = ((y0 + y1) * 0.5 - yv[0]) / (yv[yv.length - 1] - yv[0]) - 0.5;
+    cells.push({ depth: Math.sin(azimuth) * nx + Math.cos(azimuth) * ny, points: Float64Array.from(pts.flat()), fill: `#${[red, green, blue].map((value) => value.toString(16).padStart(2, '0')).join('')}` });
+  }
+  cells.sort((a, b) => a.depth - b.depth);
+  for (const cell of cells) out.push({ kind: 'polygon', nodeId: series.id, layerId: layer.id, role: 'data', points: cell.points, fill: cell.fill, stroke: '#334155', strokeWidth: 0.35, clipToLayer: true });
+}
+
 function compileSeries(
   series: SeriesNode,
   seriesIndex: number,
   layer: GraphLayer,
   dataStore: DataStore,
+  styleResolver: StyleResolver,
   isSelected: boolean,
   out: RenderPrimitive[]
 ): void {
@@ -214,10 +290,17 @@ function compileSeries(
   const ciLowData = findColumnData(series.ciLowerCol, dataStore);
   const ciHighData = findColumnData(series.ciUpperCol, dataStore);
 
-  const style = resolveSeriesStyle(series, seriesIndex, DEFAULT_THEME);
+  const style = resolveSeriesStyle(series, seriesIndex, styleResolver);
   const dash = resolveLineDashArray(style.lineDash);
   const plotType = series.plotType ?? 'line-symbol';
   const count = Math.min(xData.length, yData.length);
+
+  if (plotType === 'contour' || plotType === 'surface') {
+    const zData = series.zCol ? findColumnData(series.zCol, dataStore) : undefined;
+    if (zData && plotType === 'contour') compileContour(series, layer, xData, yData, zData, out);
+    if (zData && plotType === 'surface') compileSurface(series, layer, xData, yData, zData, out);
+    return;
+  }
 
   // 1. Confidence Interval Band (shaded polygon clipped to layer)
   if (ciLowData && ciHighData) {
@@ -494,11 +577,24 @@ function compileSeries(
       });
     }
   }
+
+  if (series.highlightedIndices?.length) {
+    const highlights = new Set(series.highlightedIndices);
+    for (let k = 0; k < rawIndices.length; k++) {
+      if (!highlights.has(rawIndices[k])) continue;
+      out.push({
+        kind: 'circle', nodeId: series.id, layerId: layer.id, role: 'data',
+        cx: screenCoords[k * 2], cy: screenCoords[k * 2 + 1], radius: Math.max(6, style.markerRadius + 3),
+        fill: series.highlightColor ?? '#f43f5e', stroke: '#ffffff', strokeWidth: 1.5, clipToLayer: true,
+      });
+    }
+  }
 }
 
 function compileLegendNode(
   node: LegendNode,
   layer: GraphLayer,
+  styleResolver: StyleResolver,
   isSelected: boolean,
   out: RenderPrimitive[]
 ): void {
@@ -546,7 +642,7 @@ function compileLegendNode(
   });
 
   items.forEach((series, idx) => {
-    const sStyle = resolveSeriesStyle(series, idx, DEFAULT_THEME);
+    const sStyle = resolveSeriesStyle(series, idx, styleResolver);
     const cy = origin.y + style.padding + rowH * (idx + 0.5);
     const sx1 = origin.x + style.padding;
     const sx2 = sx1 + swatchW;
@@ -846,11 +942,12 @@ function compileTableNode(
 function compileAnnotation(
   ann: AnnotationNode,
   layer: GraphLayer,
+  styleResolver: StyleResolver,
   isSelected: boolean,
   out: RenderPrimitive[]
 ): void {
   if (ann.type === 'legend') {
-    compileLegendNode(ann, layer, isSelected, out);
+    compileLegendNode(ann, layer, styleResolver, isSelected, out);
     return;
   }
 
@@ -1129,7 +1226,6 @@ export function compileScene(
   preview: TransientPreview | null = null,
   activeRange: { layerId: string; x1: number; x2: number } | null = null
 ): DisplayList {
-  void styleResolver;
   const activeLayerId = page.activeLayerId ?? page.layers[0]?.id ?? '';
   const theme = DEFAULT_THEME;
   const primitives: RenderPrimitive[] = [];
@@ -1149,7 +1245,7 @@ export function compileScene(
 
   for (const layer of page.layers) {
     layerRects[layer.id] = { ...layer.rect };
-    const lStyle = resolveLayerStyle(DEFAULT_THEME);
+    const lStyle = styleResolver.resolveLayerStyle(layer.id);
     const isActiveLayer = activeLayerId === layer.id;
 
     // 2. Layer Plot Area Fill
@@ -1166,8 +1262,8 @@ export function compileScene(
     });
 
     // 3. Gridlines
-    const xTicks = generateTicks(layer.xAxis.min, layer.xAxis.max, 6);
-    const yTicks = generateTicks(layer.yAxis.min, layer.yAxis.max, 6);
+    const xTicks = generateTicks(layer.xAxis.min, layer.xAxis.max, 6, layer.xAxis.majorStep);
+    const yTicks = generateTicks(layer.yAxis.min, layer.yAxis.max, 6, layer.yAxis.majorStep);
 
     if (lStyle.showGrid) {
       for (const tx of xTicks) {
@@ -1277,6 +1373,7 @@ export function compileScene(
         idx,
         layer,
         dataStore,
+        styleResolver,
         selectedNodeId === s.id,
         primitives
       );
@@ -1423,6 +1520,7 @@ export function compileScene(
       compileAnnotation(
         ann,
         layer,
+        styleResolver,
         selectedNodeId === ann.id,
         primitives
       );

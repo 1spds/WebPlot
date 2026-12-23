@@ -1,6 +1,8 @@
 export type CalculusOperation =
   | 'integrate'
   | 'smooth-sg'
+  | 'smooth-ma'
+  | 'fft-lowpass'
   | 'derivative-1'
   | 'derivative-2';
 
@@ -21,11 +23,77 @@ export interface IntegrationResult {
 }
 
 export interface SignalTransformResult {
-  operation: 'smooth-sg' | 'derivative-1' | 'derivative-2';
+  operation: 'smooth-sg' | 'smooth-ma' | 'fft-lowpass' | 'derivative-1' | 'derivative-2';
   label: string;
   x: Float64Array;
   yInput: Float64Array;
   yOutput: Float64Array;
+}
+
+export function smoothMovingAverage(rawX: Float64Array, rawY: Float64Array, windowPoints = 7): SignalTransformResult {
+  const { xs, ys } = extractSortedFinitePairs(rawX, rawY);
+  if (xs.length < 3) throw new Error('Moving average requires at least three finite points.');
+  let width = Math.max(3, Math.floor(windowPoints)); if (width % 2 === 0) width++;
+  width = Math.min(width, xs.length % 2 === 0 ? xs.length - 1 : xs.length);
+  const half = Math.floor(width / 2); const output = new Float64Array(ys.length);
+  for (let i = 0; i < ys.length; i++) { let sum = 0; let count = 0; for (let j = Math.max(0, i - half); j <= Math.min(ys.length - 1, i + half); j++) { sum += ys[j]; count++; } output[i] = sum / count; }
+  return { operation: 'smooth-ma', label: `Moving Average (${width} points)`, x: Float64Array.from(xs), yInput: Float64Array.from(ys), yOutput: output };
+}
+
+function fft(real: Float64Array, imag: Float64Array, inverse: boolean): void {
+  const n = real.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [real[i], real[j]] = [real[j], real[i]]; [imag[i], imag[j]] = [imag[j], imag[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const angle = (inverse ? 2 : -2) * Math.PI / len; const wLenR = Math.cos(angle); const wLenI = Math.sin(angle);
+    for (let i = 0; i < n; i += len) { let wr = 1; let wi = 0; for (let j = 0; j < len / 2; j++) {
+      const uR = real[i + j]; const uI = imag[i + j]; const vR = real[i + j + len / 2] * wr - imag[i + j + len / 2] * wi; const vI = real[i + j + len / 2] * wi + imag[i + j + len / 2] * wr;
+      real[i + j] = uR + vR; imag[i + j] = uI + vI; real[i + j + len / 2] = uR - vR; imag[i + j + len / 2] = uI - vI;
+      const nextWr = wr * wLenR - wi * wLenI; wi = wr * wLenI + wi * wLenR; wr = nextWr;
+    } }
+  }
+  if (inverse) for (let i = 0; i < n; i++) { real[i] /= n; imag[i] /= n; }
+}
+
+export function smoothFftLowPass(rawX: Float64Array, rawY: Float64Array, keepFraction = 0.15): SignalTransformResult {
+  const { xs: rawXs, ys: rawYs } = extractSortedFinitePairs(rawX, rawY);
+  // Merge repeated x positions before resampling so interpolation has a
+  // well-defined interval. FFT filtering is performed on an evenly spaced grid.
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i < rawXs.length;) {
+    const x = rawXs[i]; let sum = 0; let count = 0; let j = i;
+    while (j < rawXs.length && rawXs[j] === x) { sum += rawYs[j]; count++; j++; }
+    xs.push(x); ys.push(sum / count); i = j;
+  }
+  if (ys.length < 8) throw new Error('FFT low-pass smoothing requires at least eight finite points.');
+  if (ys.length > 65536) throw new Error('FFT low-pass smoothing is limited to 65,536 points per operation.');
+  if (!(xs[xs.length - 1] > xs[0])) throw new Error('FFT low-pass smoothing requires a non-zero X range.');
+  const keep = Math.max(0.01, Math.min(1, keepFraction));
+  const uniform = new Float64Array(ys.length);
+  let sourceIndex = 0;
+  for (let i = 0; i < uniform.length; i++) {
+    const x = xs[0] + (i / (uniform.length - 1)) * (xs[xs.length - 1] - xs[0]);
+    while (sourceIndex < xs.length - 2 && xs[sourceIndex + 1] < x) sourceIndex++;
+    const span = xs[sourceIndex + 1] - xs[sourceIndex];
+    const t = span > 0 ? (x - xs[sourceIndex]) / span : 0;
+    uniform[i] = ys[sourceIndex] + t * (ys[sourceIndex + 1] - ys[sourceIndex]);
+  }
+  let n = 1; while (n < ys.length * 2) n <<= 1;
+  const real = new Float64Array(n); const imag = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const phase = i % (2 * uniform.length); real[i] = phase < uniform.length ? uniform[phase] : uniform[2 * uniform.length - phase - 1]; }
+  fft(real, imag, false);
+  const cutoff = Math.max(1, Math.floor((n / 2) * keep));
+  for (let k = cutoff + 1; k < n - cutoff; k++) { real[k] = 0; imag[k] = 0; }
+  fft(real, imag, true);
+  const filtered = real.slice(0, uniform.length);
+  const output = new Float64Array(rawXs.length);
+  for (let i = 0; i < rawXs.length; i++) {
+    const position = ((rawXs[i] - xs[0]) / (xs[xs.length - 1] - xs[0])) * (filtered.length - 1);
+    const gridIndex = Math.max(0, Math.min(filtered.length - 1, position));
+    const lower = Math.floor(gridIndex); const upper = Math.min(filtered.length - 1, lower + 1);
+    output[i] = filtered[lower] + (gridIndex - lower) * (filtered[upper] - filtered[lower]);
+  }
+  return { operation: 'fft-lowpass', label: `FFT Low-Pass (${(keep * 100).toFixed(0)}% Nyquist)`, x: Float64Array.from(rawXs), yInput: Float64Array.from(rawYs), yOutput: output };
 }
 
 function extractSortedFinitePairs(

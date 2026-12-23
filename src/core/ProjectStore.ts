@@ -85,6 +85,7 @@ export class ProjectStore {
   private activeTool: ToolMode = 'select';
   private preview: TransientPreview | null = null;
   private rangeSelection: RangeSelection | null = null;
+  private zoomHistory = new Map<string, { xMin: number; xMax: number; yMin: number; yMax: number }[]>();
 
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
@@ -209,6 +210,7 @@ export class ProjectStore {
   }
 
   public loadProjectSnapshot(snapshot: ProjectSnapshot): void {
+    this.dataStore.clearAll();
     this.tabs = cloneJson(snapshot.tabs);
     this.activeTabId = snapshot.activeTabId;
     this.workbooks = cloneJson(snapshot.workbooks).map((book) => ({
@@ -276,6 +278,13 @@ export class ProjectStore {
     return this.workbooks;
   }
 
+  public getBookSheet(bookId: string): { book: WorkbookDoc; sheet: WorksheetDoc } | undefined {
+    const book = this.workbooks.find((item) => item.id === bookId);
+    if (!book || !book.sheets.length) return undefined;
+    const sheet = book.sheets.find((item) => item.id === book.activeSheetId) ?? book.sheets[0];
+    return { book, sheet };
+  }
+
   public getGraphs(): GraphPage[] {
     return this.graphs;
   }
@@ -324,6 +333,26 @@ export class ProjectStore {
     this.notify('scene');
   }
 
+  public pushZoomHistory(layer: GraphLayer): void {
+    const stack = this.zoomHistory.get(layer.id) ?? [];
+    stack.push({ xMin: layer.xAxis.min, xMax: layer.xAxis.max, yMin: layer.yAxis.min, yMax: layer.yAxis.max });
+    if (stack.length > 50) stack.shift();
+    this.zoomHistory.set(layer.id, stack);
+  }
+
+  public zoomOut(layerId: string): boolean {
+    const stack = this.zoomHistory.get(layerId);
+    const previous = stack?.pop();
+    if (!previous) return false;
+    this.mutateGraph((graph) => {
+      const layer = graph.layers.find((item) => item.id === layerId);
+      if (!layer) return;
+      layer.xAxis.min = previous.xMin; layer.xAxis.max = previous.xMax;
+      layer.yAxis.min = previous.yMin; layer.yAxis.max = previous.yMax;
+    });
+    return true;
+  }
+
   public getSelectedColumnIds(): string[] {
     return this.selectedColumnIds;
   }
@@ -365,6 +394,17 @@ export class ProjectStore {
     if (this.selectedNodeId === nodeId) return;
     this.selectedNodeId = nodeId;
     this.notify('selection');
+  }
+
+  public togglePointHighlight(seriesId: string, index: number): void {
+    this.mutateGraph((graph) => {
+      const series = graph.layers.flatMap((layer) => layer.series).find((item) => item.id === seriesId);
+      if (!series) return;
+      const values = new Set(series.highlightedIndices ?? []);
+      if (values.has(index)) values.delete(index); else values.add(index);
+      series.highlightedIndices = [...values].sort((a, b) => a - b);
+      series.highlightColor ??= '#f43f5e';
+    });
   }
 
   public getSelectedNode(): { layer: GraphLayer; node: SceneNode } | null {
@@ -703,6 +743,40 @@ export class ProjectStore {
         this.activeTabId = cmd.graph.id;
         this.selectedNodeId = null;
         this.notify('project');
+        break;
+      }
+
+      case 'ADD_ROWS': {
+        const book = this.workbooks.find((b) => b.id === cmd.bookId);
+        const sheet = book?.sheets.find((s) => s.id === cmd.sheetId);
+        if (!book || !sheet || !Number.isFinite(cmd.count) || cmd.count <= 0) return;
+        const count = Math.min(10000, Math.floor(cmd.count));
+        this.pushUndoState();
+        const nextCount = sheet.rowCount + count;
+        for (const col of sheet.columns) {
+          const key = makeColumnDataKey(book.id, sheet.id, col.id);
+          const current = this.dataStore.getColumn(key);
+          const next = new Float64Array(nextCount).fill(NaN);
+          if (current) next.set(current.subarray(0, Math.min(current.length, sheet.rowCount)));
+          this.dataStore.setColumn(key, next);
+        }
+        sheet.rowCount = nextCount;
+        this.notify('project');
+        this.notify('data');
+        break;
+      }
+
+      case 'CLEAR_SHEET': {
+        const book = this.workbooks.find((b) => b.id === cmd.bookId);
+        const sheet = book?.sheets.find((s) => s.id === cmd.sheetId);
+        if (!book || !sheet) return;
+        this.pushUndoState();
+        for (const col of sheet.columns) {
+          this.dataStore.setColumn(makeColumnDataKey(book.id, sheet.id, col.id), new Float64Array(sheet.rowCount).fill(NaN));
+          col.textCells = {};
+        }
+        this.notify('project');
+        this.notify('data');
         break;
       }
 

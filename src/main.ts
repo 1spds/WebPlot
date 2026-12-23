@@ -20,6 +20,27 @@ import { LayerSwitcher } from './ui/LayerSwitcher';
 import { PropertyInspector } from './ui/PropertyInspector';
 import { StatusBar } from './ui/StatusBar';
 import { AnalysisDialog } from './ui/AnalysisDialog';
+import { WorkspaceStore } from './core/WorkspaceStore';
+import { UtilityWorkspace } from './ui/UtilityWorkspace';
+import { ProjectSnapshot } from './core/types';
+import { ProjectPersistence } from './engines/data/ProjectPersistence';
+
+function createBlankProjectSnapshot(): ProjectSnapshot {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const bookId = `book-${suffix}`; const sheetId = `sheet-${suffix}`;
+  const colA = `col-a-${suffix}`; const colB = `col-b-${suffix}`; const rowCount = 30;
+  return {
+    version: 4,
+    tabs: [{ id: bookId, kind: 'book', title: 'Book1' }],
+    activeTabId: bookId,
+    workbooks: [{ id: bookId, name: 'Book1', activeSheetId: sheetId, sheets: [{ id: sheetId, name: 'Sheet1', rowCount, columns: [
+      { id: colA, shortName: 'A', role: 'X', longName: '', units: '', comments: '' },
+      { id: colB, shortName: 'B', role: 'Y', longName: '', units: '', comments: '' },
+    ] }] }],
+    graphs: [],
+    columns: { [`${bookId}:${sheetId}:${colA}`]: Array(rowCount).fill(null), [`${bookId}:${sheetId}:${colB}`]: Array(rowCount).fill(null) },
+  };
+}
 
 function bootstrap(): void {
   const app = document.getElementById('app') ?? document.body;
@@ -28,8 +49,18 @@ function bootstrap(): void {
 
   // 1. Core Stores & Engines
   const dataStore = new DataStore();
+  const persistence = new ProjectPersistence();
   const styleResolver = new StyleResolver();
   const store = createInitialDemoProject(dataStore);
+  const workspace = new WorkspaceStore();
+  const projectSnapshots = new Map<string, ProjectSnapshot>();
+  let activeProjectId = workspace.getActiveProjectId();
+  projectSnapshots.set(activeProjectId, store.getProjectSnapshot());
+  let switchingProject = false;
+  let persistenceTimer: number | undefined;
+  const persistenceRevisions = new Map<string, number>();
+  let projectChangedBeforePersistenceRestore = false;
+  let persistenceRestoreComplete = false;
 
   // 2. Top Chrome Containers (MenuBar -> PlotBar -> Document TabBar)
   const menuHost = document.createElement('div');
@@ -44,6 +75,7 @@ function bootstrap(): void {
 
   const centerStage = document.createElement('div');
   centerStage.className = 'ow-center-stage';
+  const utilityHost = document.createElement('div');
 
   // Workbook View Host
   const workbookHost = document.createElement('div');
@@ -52,6 +84,9 @@ function bootstrap(): void {
   // Graph View Host
   const graphViewHost = document.createElement('div');
   graphViewHost.className = 'ow-graph-stage';
+  const splitWorkbookHost = document.createElement('div');
+  splitWorkbookHost.className = 'ow-split-workbook';
+  splitWorkbookHost.style.display = 'none';
 
   const layerSwitcherHost = document.createElement('div');
   const canvasWrap = document.createElement('div');
@@ -62,7 +97,7 @@ function bootstrap(): void {
   canvasWrap.appendChild(canvas);
   graphViewHost.append(layerSwitcherHost, canvasWrap);
 
-  centerStage.append(workbookHost, graphViewHost);
+  centerStage.append(workbookHost, graphViewHost, splitWorkbookHost, utilityHost);
 
   const inspectorHost = document.createElement('div');
   mainBody.append(leftToolHost, centerStage, inspectorHost);
@@ -75,6 +110,7 @@ function bootstrap(): void {
   // 5. Renderer & Scene Compilation Loop
   const renderer = new Canvas2DRenderer(canvas);
   let lastDisplayList: DisplayList | null = null;
+  let splitViewActive = false;
 
   function renderGraphCanvas(): void {
     const graph = store.getActiveGraph();
@@ -98,23 +134,116 @@ function bootstrap(): void {
 
   function syncActiveView(): void {
     const activeTab = store.getActiveTab();
+    const utilityActive = workspace.getActiveTab()?.kind === 'utility';
     const isGraph = activeTab?.kind === 'graph';
-    workbookHost.style.display = isGraph ? 'none' : 'flex';
-    graphViewHost.style.display = isGraph ? 'flex' : 'none';
-    if (isGraph) {
+    workbookHost.style.display = utilityActive || isGraph ? 'none' : 'flex';
+    graphViewHost.style.display = utilityActive || !isGraph ? 'none' : 'flex';
+    splitWorkbookHost.style.display = !utilityActive && isGraph && splitViewActive ? 'flex' : 'none';
+    graphViewHost.classList.toggle('split-graph-stage', !utilityActive && isGraph && splitViewActive);
+    utilityHost.style.display = utilityActive ? 'flex' : 'none';
+    if (isGraph && !utilityActive) {
       renderGraphCanvas();
     }
   }
 
+  function openProjectSnapshot(snapshot: ProjectSnapshot, title: string): void {
+    const projectId = `project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    projectSnapshots.set(projectId, snapshot);
+    workspace.addProject(projectId, title);
+    workspace.activateProject(projectId);
+    workspace.markProjectSaved(title);
+    void persistence.save({ id: projectId, title, snapshot, updatedAt: Date.now() }).catch(() => undefined);
+  }
+
   // 6. Initialize Analysis Dialog & UI Panels
   const analysisDialog = new AnalysisDialog({ store, dataStore });
+  new UtilityWorkspace(utilityHost, workspace);
+  const applyWorkspacePreferences = (): void => {
+    const nextProjectId = workspace.getActiveProjectId();
+    if (nextProjectId !== activeProjectId) {
+      projectSnapshots.set(activeProjectId, store.getProjectSnapshot());
+      activeProjectId = nextProjectId;
+      const snapshot = projectSnapshots.get(nextProjectId) ?? createBlankProjectSnapshot();
+      projectSnapshots.set(nextProjectId, snapshot);
+      switchingProject = true;
+      store.loadProjectSnapshot(snapshot);
+      switchingProject = false;
+    }
+    const preferences = workspace.getPreferences();
+    inspectorHost.classList.toggle('workspace-collapsed', preferences.inspectorCollapsed);
+    leftToolHost.classList.toggle('workspace-collapsed', preferences.toolbarCollapsed);
+    const narrow = window.innerWidth <= 640;
+    const toolWidth = preferences.toolbarCollapsed ? 0 : narrow ? 44 : 56;
+    const panelWidth = preferences.inspectorCollapsed || narrow ? 0 : preferences.panelWidth;
+    mainBody.style.gridTemplateColumns = `${toolWidth}px minmax(0, 1fr) ${panelWidth}px`;
+    syncActiveView();
+  };
+  workspace.subscribe(applyWorkspacePreferences);
+  store.subscribe((reason) => {
+    if (reason === 'project' || reason === 'scene' || reason === 'data') {
+      if (!persistenceRestoreComplete && !switchingProject) projectChangedBeforePersistenceRestore = true;
+      if (!switchingProject) {
+        workspace.markProjectDirty();
+        const projectId = activeProjectId;
+        const revision = (persistenceRevisions.get(projectId) ?? 0) + 1;
+        persistenceRevisions.set(projectId, revision);
+        window.clearTimeout(persistenceTimer);
+        persistenceTimer = window.setTimeout(() => {
+          const project = workspace.getTabs().find((item) => item.kind === 'project' && item.projectId === projectId);
+          const snapshot = projectId === activeProjectId ? store.getProjectSnapshot() : projectSnapshots.get(projectId);
+          if (project?.kind === 'project' && snapshot) {
+            void persistence.save({ id: projectId, title: project.title, snapshot, updatedAt: Date.now() })
+              .then(() => { if (revision === persistenceRevisions.get(projectId)) workspace.markProjectSavedFor(projectId); })
+              .catch(() => undefined);
+          }
+        }, 650);
+      }
+    }
+  });
+  const initialPreferences = workspace.getPreferences();
+  inspectorHost.classList.toggle('workspace-collapsed', initialPreferences.inspectorCollapsed);
+  leftToolHost.classList.toggle('workspace-collapsed', initialPreferences.toolbarCollapsed);
+  applyWorkspacePreferences();
+  window.addEventListener('resize', applyWorkspacePreferences);
 
-  new MenuBar({
+  const menuBar = new MenuBar({
     container: menuHost,
     store,
     dataStore,
     onOpenAnalysis: (mode) => analysisDialog.open(mode),
+    workspace,
+    onNewProject: () => {
+      const projectId = `project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const snapshot = createBlankProjectSnapshot(); projectSnapshots.set(projectId, snapshot);
+      void persistence.save({ id: projectId, title: 'Untitled Project', snapshot, updatedAt: Date.now() }).catch(() => undefined);
+      workspace.addProject(projectId, 'Untitled Project');
+      workspace.activateProject(projectId);
+    },
+    onLoadProject: (snapshot, title) => openProjectSnapshot(snapshot, title),
+    onCloseProject: (projectId) => { projectSnapshots.delete(projectId); void persistence.remove(projectId).catch(() => undefined); },
   });
+
+  void persistence.list().then((savedProjects) => {
+    for (const project of savedProjects) {
+      if (project.id === 'project-main') {
+        projectSnapshots.set(project.id, project.snapshot);
+        if (!projectChangedBeforePersistenceRestore && activeProjectId === project.id) {
+          switchingProject = true;
+          store.loadProjectSnapshot(project.snapshot);
+          switchingProject = false;
+        }
+        continue;
+      }
+      if (workspace.getTabs().some((tab) => tab.kind === 'project' && tab.projectId === project.id)) continue;
+      projectSnapshots.set(project.id, project.snapshot);
+      workspace.addProject(project.id, project.title);
+    }
+    if (!savedProjects.some((project) => project.id === 'project-main')) {
+      const initial = projectSnapshots.get('project-main');
+      if (initial) void persistence.save({ id: 'project-main', title: 'Demo Project', snapshot: initial, updatedAt: Date.now() }).catch(() => undefined);
+    }
+    persistenceRestoreComplete = true;
+  }).catch(() => { persistenceRestoreComplete = true; });
 
   new PlotBar({
     container: plotBarHost,
@@ -127,11 +256,14 @@ function bootstrap(): void {
       void downloadPngFile(lastDisplayList, `${name}_300dpi.png`, 300);
     },
     onOpenAnalysis: (mode) => analysisDialog.open(mode),
+    onToggleSplitView: () => { splitViewActive = !splitViewActive; syncActiveView(); },
+    onPrintGraph: () => window.print(),
   });
 
   new TabBar({
     container: tabBarHost,
     store,
+    onActivateProject: () => workspace.focusProject(),
   });
 
   new LeftToolbar({
@@ -145,6 +277,16 @@ function bootstrap(): void {
     dataStore,
   });
 
+  new WorkbookGrid({
+    container: splitWorkbookHost,
+    store,
+    dataStore,
+    getBookId: () => {
+      const firstSeries = store.getActiveGraph()?.layers.flatMap((layer) => layer.series)[0];
+      return firstSeries?.workbookId ?? store.getWorkbooks()[0]?.id;
+    },
+  });
+
   new LayerSwitcher({
     container: layerSwitcherHost,
     store,
@@ -155,6 +297,7 @@ function bootstrap(): void {
     store,
     dataStore,
     styleResolver,
+    onOpenAnalysis: (mode) => analysisDialog.open(mode),
   });
 
   const statusBar = new StatusBar({
@@ -194,6 +337,11 @@ function bootstrap(): void {
 
   // 8. Global Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      menuBar.openSearch();
+      return;
+    }
     if (
       document.activeElement instanceof HTMLInputElement ||
       document.activeElement instanceof HTMLTextAreaElement ||

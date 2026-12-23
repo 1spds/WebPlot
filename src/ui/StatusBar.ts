@@ -11,14 +11,19 @@ export interface StatusBarOptions {
 const TOOL_HINTS: Record<ToolMode, string> = {
   select:
     'Select: Click curves/boxes or drag handles | Drag empty canvas to pan | Shift+Drag to marquee zoom | Double-click to rescale',
+  'scale-in': 'Scale In: Drag a rectangle over the plot to zoom into that region',
+  'scale-out': 'Scale Out: Click the plot to restore the previous axis bounds',
   'range-select':
     'Range Selector: Drag horizontally across data to isolate analysis interval [x1, x2]',
   'draw-arrow': 'Arrow Callout: Click and drag to place a pinned arrow',
   'draw-line': 'Reference Line: Click and drag to draw a reference line',
   'add-text':
     'Text Tool: Click on the graph to place an annotation (supports $LaTeX$)',
+  'add-equation': 'Equation Tool: Click to place an editable LaTeX math annotation',
   'data-reader':
     'Data Reader: Hover or click curves for interpolated (X, Y) data coordinates',
+  'data-highlight': 'Data Highlighter: Click a plotted point to toggle a persistent highlight marker',
+  'surface-rotate': 'Rotate 3D: Drag the surface to change azimuth and elevation',
 };
 
 function fmtCoord(v: number): string {

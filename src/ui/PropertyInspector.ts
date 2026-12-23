@@ -80,17 +80,21 @@ export class PropertyInspector {
   private store: ProjectStore;
   private dataStore: DataStore;
   private styleResolver: StyleResolver;
+  private activePanel: 'properties' | 'analysis' | 'layers' = 'properties';
+  private onOpenAnalysis: (mode: 'linear' | 'nonlinear' | 'calculus') => void;
 
   constructor(options: {
     container: HTMLElement;
     store: ProjectStore;
     dataStore: DataStore;
     styleResolver: StyleResolver;
+    onOpenAnalysis?: (mode: 'linear' | 'nonlinear' | 'calculus') => void;
   }) {
     this.container = options.container;
     this.store = options.store;
     this.dataStore = options.dataStore;
     this.styleResolver = options.styleResolver;
+    this.onOpenAnalysis = options.onOpenAnalysis ?? (() => undefined);
 
     this.rebuild();
 
@@ -122,6 +126,18 @@ export class PropertyInspector {
     this.container.innerHTML = '';
     this.container.className = 'property-inspector';
 
+    const panelTabs = document.createElement('div'); panelTabs.className = 'inspector-tabs';
+    for (const [id, label] of [['properties', 'Properties'], ['analysis', 'Analysis'], ['layers', 'Data Layers']] as const) {
+      const tab = document.createElement('button'); tab.type = 'button'; tab.textContent = label;
+      if (this.activePanel === id) tab.classList.add('active');
+      tab.onclick = () => { this.activePanel = id; this.rebuild(); };
+      panelTabs.append(tab);
+    }
+    this.container.append(panelTabs);
+
+    if (this.activePanel === 'analysis') { this.renderAnalysisPanel(); return; }
+    if (this.activePanel === 'layers') { this.renderDataLayersPanel(); return; }
+
     const activeTab = this.store.getActiveTab();
     if (!activeTab) return;
 
@@ -149,6 +165,59 @@ export class PropertyInspector {
       this.renderTableInspector(selected.layer, selected.node);
     } else {
       this.renderAnnotationInspector(selected.layer, selected.node);
+    }
+  }
+
+  private renderAnalysisPanel(): void {
+    const graph = this.store.getActiveGraph();
+    if (!graph) {
+      const active = this.store.getActiveSheet();
+      this.appendHeader('Analysis', active ? `${active.book.name} · ${active.sheet.name}` : 'No active data');
+      this.appendSectionTitle('Column summaries');
+      for (const col of active?.sheet.columns ?? []) {
+        const key = makeColumnDataKey(active!.book.id, active!.sheet.id, col.id);
+        const stats = this.dataStore.getColumnStats(key);
+        this.appendReadonlyRow(`${col.shortName} Mean`, Number.isFinite(stats.mean) ? stats.mean.toPrecision(5) : '—');
+        this.appendReadonlyRow(`${col.shortName} SD`, Number.isFinite(stats.sd) ? stats.sd.toPrecision(5) : '—');
+      }
+      return;
+    }
+    this.appendHeader('Analysis', graph.name);
+    const layer = this.store.getActiveLayer();
+    const series = layer?.series.find((item) => item.id === this.store.getSelectedNodeId()) ?? layer?.series[0];
+    if (series) {
+      const values = this.dataStore.getColumn(series.yCol);
+      const stats = this.dataStore.getColumnStats(series.yCol);
+      this.appendSectionTitle(series.name);
+      this.appendReadonlyRow('Valid points', String(stats.count));
+      this.appendReadonlyRow('Mean', Number.isFinite(stats.mean) ? stats.mean.toPrecision(5) : '—');
+      this.appendReadonlyRow('Std Dev', Number.isFinite(stats.sd) ? stats.sd.toPrecision(5) : '—');
+      this.appendReadonlyRow('Median', Number.isFinite(stats.median) ? stats.median.toPrecision(5) : '—');
+      if (!values?.length) this.appendReadonlyRow('Data', 'Series data unavailable');
+    } else this.appendReadonlyRow('Series', 'No series in active layer');
+    this.appendSectionTitle('Run analysis');
+    for (const [label, mode] of [['Linear Fit', 'linear'], ['Nonlinear Fit', 'nonlinear'], ['Integrate / Signal', 'calculus']] as const) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'wb-btn'; button.textContent = label;
+      button.onclick = () => this.onOpenAnalysis(mode); this.container.append(button);
+    }
+  }
+
+  private renderDataLayersPanel(): void {
+    const graph = this.store.getActiveGraph();
+    this.appendHeader('Data Layers', graph?.name ?? 'No active graph');
+    if (!graph) { this.appendReadonlyRow('Layers', 'Open a graph to inspect its layers.'); return; }
+    for (const layer of graph.layers) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'layer-inspector-card';
+      button.classList.toggle('active', layer.id === graph.activeLayerId);
+      const title = document.createElement('strong'); title.textContent = layer.name || layer.id;
+      const detail = document.createElement('span'); detail.textContent = `${layer.series.length} series · ${layer.annotations.length} annotations`;
+      button.append(title, detail); button.onclick = () => { this.store.setActiveLayer(layer.id); this.store.setSelectedNode(null); };
+      this.container.append(button);
+      for (const series of layer.series) {
+        const row = document.createElement('button'); row.type = 'button'; row.className = 'layer-series-row'; row.textContent = `↳ ${series.name}`;
+        row.onclick = () => { this.store.setActiveLayer(layer.id); this.store.setSelectedNode(series.id); this.activePanel = 'properties'; this.rebuild(); };
+        this.container.append(row);
+      }
     }
   }
 
@@ -263,6 +332,9 @@ export class PropertyInspector {
     this.appendReadonlyRow('Valid Rows (N)', String(stats.count));
     this.appendReadonlyRow('Mean', fmtStat(stats.mean));
     this.appendReadonlyRow('Std Dev (SD)', fmtStat(stats.sd));
+    this.appendReadonlyRow('Median', fmtStat(stats.median));
+    this.appendReadonlyRow('Q1', fmtStat(stats.q1));
+    this.appendReadonlyRow('Q3', fmtStat(stats.q3));
     this.appendReadonlyRow('Minimum', fmtStat(stats.min));
     this.appendReadonlyRow('Maximum', fmtStat(stats.max));
 
@@ -373,6 +445,14 @@ export class PropertyInspector {
         });
       }
     );
+    this.appendNumberRow('Major Increment', layer.xAxis.majorStep ?? 0, 'any', (value) => this.store.mutateGraph((g) => {
+      const target = g.layers.find((item) => item.id === layer.id);
+      if (target) target.xAxis.majorStep = value > 0 ? value : undefined;
+    }));
+    this.appendNumberRow('Minor Tick Count', layer.xAxis.minorTicks ?? 4, 1, (value) => this.store.mutateGraph((g) => {
+      const target = g.layers.find((item) => item.id === layer.id);
+      if (target) target.xAxis.minorTicks = Math.max(0, Math.min(20, Math.floor(value)));
+    }));
 
     // Y-Axis section
     this.appendSectionTitle('Vertical Axis');
@@ -414,12 +494,21 @@ export class PropertyInspector {
         });
       }
     );
+    this.appendNumberRow('Major Increment', layer.yAxis.majorStep ?? 0, 'any', (value) => this.store.mutateGraph((g) => {
+      const target = g.layers.find((item) => item.id === layer.id);
+      if (target) target.yAxis.majorStep = value > 0 ? value : undefined;
+    }));
+    this.appendNumberRow('Minor Tick Count', layer.yAxis.minorTicks ?? 4, 1, (value) => this.store.mutateGraph((g) => {
+      const target = g.layers.find((item) => item.id === layer.id);
+      if (target) target.yAxis.minorTicks = Math.max(0, Math.min(20, Math.floor(value)));
+    }));
 
     // Frame & Grid
     this.appendSectionTitle('Frame & Grid');
     this.appendCheckboxRow('Show Major Grid', style.showGrid, (checked) => {
       this.styleResolver.setLayerOverride(layer.id, { showGrid: checked });
     });
+    this.appendColorRow('Grid Color', style.gridColor, (color) => this.styleResolver.setLayerOverride(layer.id, { gridColor: color }));
     this.appendColorRow(
       'Background',
       toHexColor(style.backgroundColor, '#ffffff'),
@@ -471,6 +560,8 @@ export class PropertyInspector {
         { value: 'line-symbol', label: 'Line + Symbol' },
         { value: 'column', label: 'Column / Bar' },
         { value: 'area', label: 'Area' },
+        { value: 'contour', label: 'Contour' },
+        { value: 'surface', label: '3D Surface' },
       ],
       (val) => {
         this.store.mutateGraph((g) => {
@@ -518,6 +609,12 @@ export class PropertyInspector {
           });
         }
       );
+      this.appendSelectRow('Z Column', series.zCol ?? '', [{ value: '', label: 'None' }, ...colOptions], (value) => {
+        this.store.mutateGraph((g) => {
+          const target = g.layers.find((item) => item.id === layer.id)?.series.find((item) => item.id === series.id);
+          if (target) target.zCol = value || undefined;
+        });
+      });
     }
 
     this.appendSectionTitle('Line, Symbol & Error Bars');
@@ -551,6 +648,22 @@ export class PropertyInspector {
         this.styleResolver.setNodeOverride(series.id, { markerRadius: val });
       }
     });
+
+    this.appendSectionTitle('Data Highlights');
+    this.appendReadonlyRow('Highlighted points', String(series.highlightedIndices?.length ?? 0));
+    this.appendColorRow('Highlight Color', series.highlightColor ?? '#f43f5e', (color) => {
+      this.store.mutateGraph((g) => {
+        const target = g.layers.find((item) => item.id === layer.id)?.series.find((item) => item.id === series.id);
+        if (target) target.highlightColor = color;
+      });
+    });
+    const clearHighlights = document.createElement('button'); clearHighlights.type = 'button'; clearHighlights.className = 'wb-btn'; clearHighlights.textContent = 'Clear Point Highlights';
+    clearHighlights.disabled = !series.highlightedIndices?.length;
+    clearHighlights.onclick = () => this.store.mutateGraph((g) => {
+      const target = g.layers.find((item) => item.id === layer.id)?.series.find((item) => item.id === series.id);
+      if (target) target.highlightedIndices = [];
+    });
+    this.container.append(clearHighlights);
 
     this.appendDeleteButton(series.id, 'Remove Series');
   }
@@ -916,7 +1029,7 @@ export class PropertyInspector {
     input.type = 'color';
     input.className = 'insp-color';
     input.value = value;
-    input.addEventListener('input', () => onChange(input.value));
+    input.addEventListener('change', () => onChange(input.value));
     row.appendChild(input);
     this.container.appendChild(row);
   }

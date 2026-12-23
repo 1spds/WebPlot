@@ -11,6 +11,9 @@ export interface ColumnStats {
   max: number;
   mean: number;
   sd: number;
+  median: number;
+  q1: number;
+  q3: number;
 }
 
 export class DataStore {
@@ -51,6 +54,13 @@ export class DataStore {
 
   public getColumnNames(): string[] {
     return Array.from(this.columns.keys());
+  }
+
+  public clearAll(): void {
+    if (!this.columns.size) return;
+    const removed = Array.from(this.columns.keys());
+    this.columns.clear();
+    this.notify(removed);
   }
 
   /**
@@ -112,7 +122,7 @@ export class DataStore {
   public getColumnStats(colName: string): ColumnStats {
     const col = this.columns.get(colName)?.data;
     if (!col || col.length === 0) {
-      return { count: 0, min: NaN, max: NaN, mean: NaN, sd: NaN };
+      return { count: 0, min: NaN, max: NaN, mean: NaN, sd: NaN, median: NaN, q1: NaN, q3: NaN };
     }
 
     let count = 0;
@@ -130,7 +140,7 @@ export class DataStore {
     }
 
     if (count === 0) {
-      return { count: 0, min: NaN, max: NaN, mean: NaN, sd: NaN };
+      return { count: 0, min: NaN, max: NaN, mean: NaN, sd: NaN, median: NaN, q1: NaN, q3: NaN };
     }
 
     const mean = sum / count;
@@ -143,7 +153,28 @@ export class DataStore {
     }
 
     const sd = count > 1 ? Math.sqrt(sqDiffSum / (count - 1)) : 0;
-    return { count, min, max, mean, sd };
+    const ordered = Array.from(col).filter(Number.isFinite).sort((a, b) => a - b);
+    const quantile = (q: number): number => {
+      const pos = (ordered.length - 1) * q;
+      const lo = Math.floor(pos); const hi = Math.ceil(pos);
+      return ordered[lo] + (ordered[hi] - ordered[lo]) * (pos - lo);
+    };
+    return { count, min, max, mean, sd, median: quantile(0.5), q1: quantile(0.25), q3: quantile(0.75) };
+  }
+
+  public getCorrelation(firstName: string, secondName: string): number {
+    const first = this.columns.get(firstName)?.data;
+    const second = this.columns.get(secondName)?.data;
+    if (!first || !second) return NaN;
+    let n = 0; let sx = 0; let sy = 0;
+    const len = Math.min(first.length, second.length);
+    for (let i = 0; i < len; i++) if (Number.isFinite(first[i]) && Number.isFinite(second[i])) { n++; sx += first[i]; sy += second[i]; }
+    if (n < 2) return NaN;
+    const mx = sx / n; const my = sy / n; let covariance = 0; let vx = 0; let vy = 0;
+    for (let i = 0; i < len; i++) if (Number.isFinite(first[i]) && Number.isFinite(second[i])) {
+      const dx = first[i] - mx; const dy = second[i] - my; covariance += dx * dy; vx += dx * dx; vy += dy * dy;
+    }
+    return vx === 0 || vy === 0 ? NaN : covariance / Math.sqrt(vx * vy);
   }
 
   /**

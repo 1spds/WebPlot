@@ -107,6 +107,20 @@ export function createGraphFromSelection(options: {
   dataStore: DataStore;
 }): GraphPage {
   const { preset, graphName, bookId, sheet, selectedColIds, dataStore } = options;
+  if (preset === 'contour' || preset === 'surface') {
+    const selected = sheet.columns.filter((col) => selectedColIds.includes(col.id));
+    const x = selected.find((col) => col.role === 'X');
+    const y = selected.find((col) => col.role === 'Y');
+    const z = selected.find((col) => col.role === 'Z');
+    if (!x || !y || !z) throw new Error('Contour plots require selected X, Y, and Z columns. Mark the measurement column as Z.');
+    const graph = createGraphFromSelection({ ...options, preset: 'scatter', selectedColIds: [x.id, y.id] });
+    graph.name = graphName;
+    const series = graph.layers[0]?.series[0];
+    if (!series) throw new Error('Could not create a contour series from the selected columns.');
+    series.plotType = preset; series.zCol = makeColumnDataKey(bookId, sheet.id, z.id);
+    series.name = z.longName.trim() || z.shortName;
+    return graph;
+  }
   const pairs = pairSelectedColumns(sheet, selectedColIds);
 
   const pageId = `graph-${Date.now().toString(36)}`;
@@ -123,6 +137,8 @@ export function createGraphFromSelection(options: {
     switch (p) {
       case 'scatter':
         return { plotType: 'scatter', showMarkers: true, fillArea: false };
+      case 'error-bar':
+        return { plotType: 'line-symbol', showMarkers: true, fillArea: false };
       case 'line-symbol':
         return { plotType: 'line-symbol', showMarkers: true, fillArea: false };
       case 'column':

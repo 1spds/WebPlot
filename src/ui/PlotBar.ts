@@ -8,6 +8,9 @@ import { AnalysisMode } from './AnalysisDialog';
 
 const PRESET_BUTTONS: { preset: PlotPreset; label: string; title: string }[] = [
   { preset: 'line', label: 'Line', title: 'Plot selected columns as Line' },
+  { preset: 'error-bar', label: 'Error Bar', title: 'Plot selected Y columns with Y error bars' },
+  { preset: 'contour', label: 'Contour', title: 'Create contour lines from selected X, Y, and Z data on a complete rectangular grid' },
+  { preset: 'surface', label: '3D Surface', title: 'Render a color-mapped isometric surface from a complete rectangular X, Y, Z grid' },
   {
     preset: 'scatter',
     label: 'Scatter',
@@ -39,6 +42,8 @@ export class PlotBar {
   private getDisplayList: () => DisplayList;
   private onExportPng: () => void;
   private onOpenAnalysis: (mode: AnalysisMode) => void;
+  private onToggleSplitView: () => void;
+  private onPrintGraph: () => void;
 
   constructor(options: {
     container: HTMLElement;
@@ -47,6 +52,8 @@ export class PlotBar {
     getDisplayList: () => DisplayList;
     onExportPng: () => void;
     onOpenAnalysis: (mode: AnalysisMode) => void;
+    onToggleSplitView?: () => void;
+    onPrintGraph?: () => void;
   }) {
     this.container = options.container;
     this.store = options.store;
@@ -54,6 +61,8 @@ export class PlotBar {
     this.getDisplayList = options.getDisplayList;
     this.onExportPng = options.onExportPng;
     this.onOpenAnalysis = options.onOpenAnalysis;
+    this.onToggleSplitView = options.onToggleSplitView ?? (() => undefined);
+    this.onPrintGraph = options.onPrintGraph ?? (() => undefined);
 
     this.render();
     this.store.subscribe((reason) => {
@@ -66,6 +75,8 @@ export class PlotBar {
   public render(): void {
     this.container.innerHTML = '';
     this.container.className = 'plot-bar';
+    const sectionTitle = document.createElement('span'); sectionTitle.className = 'plotbar-section-title'; sectionTitle.textContent = 'PLOT';
+    this.container.append(sectionTitle);
 
     const activeTab = this.store.getActiveTab();
     if (!activeTab) return;
@@ -141,6 +152,8 @@ export class PlotBar {
     );
 
     this.container.append(pngBtn, svgBtn);
+    this.container.append(this.makeActionBtn('Print / Save PDF', 'Open the browser print dialog; choose Save as PDF to export', () => this.onPrintGraph()));
+    this.container.append(this.makeActionBtn('Split Data View', 'Show the source worksheet beneath the graph', () => this.onToggleSplitView()));
   }
 
   private makeActionBtn(
@@ -160,6 +173,17 @@ export class PlotBar {
   private handleCreatePlot(preset: PlotPreset): void {
     const activeSheet = this.store.getActiveSheet();
     if (!activeSheet) return;
+
+    if (preset === 'error-bar') {
+      const selected = new Set(this.store.getSelectedColumnIds());
+      const hasPair = activeSheet.sheet.columns.some((col, index, columns) =>
+        col.role === 'Y' && selected.has(col.id) && columns[index + 1]?.role === 'YErr' && selected.has(columns[index + 1].id)
+      );
+      if (!hasPair) {
+        window.alert('Select a Y column and its adjacent YErr column to create an error bar plot.');
+        return;
+      }
+    }
 
     try {
       const graph = createGraphFromSelection({

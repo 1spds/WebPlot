@@ -12,6 +12,15 @@ A browser-based scientific plotting, spreadsheet, and curve-fitting workbench bu
   - Sub-domain `[x1, x2]` range cursors for targeted fitting, peak integration (Trapezoid/Simpson), FWHM, Savitzky-Golay smoothing, and derivatives.
 - **LaTeX annotations & vector export** — Render `$...$` KaTeX math in graph text, titles, and labels; export lossless **SVG** and high-DPI (300 DPI) **PNG**.
 - **Local persistence & import** — Drag-and-drop or import CSV/TSV files, and save/restore full workspaces as `.wp.json` (legacy `.owp.json` files are still accepted).
+- **Workspace utilities** — Settings, Help, and Profile open as singleton utility tabs. Layout preferences persist locally and remain outside project undo history. Press `Ctrl/Cmd + K` to search available commands.
+- **Multiple open projects** — Create, switch between, and close projects from the top bar. Each project keeps its own books, graphs, undo history, and dirty indicator in memory; Save Project writes the active project.
+- **Worksheet summaries** — Column inspection includes median and quartiles; select two numeric columns and use Correlation for paired Pearson correlation.
+- **Graph and data split view** — Open a graph and choose Split Data View to keep its source worksheet visible while editing values.
+- **Contextual inspector** — Properties, Analysis, and Data Layers views expose axis/series settings, summary values, analysis launchers, and graph layer navigation.
+- **Axis controls** — X and Y axes expose manual major tick increments and minor tick counts, plus a configurable grid color.
+- **Inferential statistics** — Two selected numeric columns run Welch’s two-sample t-test; three or more run one-way ANOVA. A Jarque–Bera normality approximation is available for one selected column. Graphs can be printed or saved to PDF through the browser print dialog.
+- **Normal Q-Q plots** — Create a scatter graph of sorted observations against theoretical standard-normal quantiles from a selected worksheet column.
+- **Contour and surface plots** — Build contour lines or an isometric color-mapped surface from selected X, Y, and Z columns on a complete rectangular grid.
 
 ## Getting Started
 
@@ -45,8 +54,14 @@ Vite will print the local URL (typically `http://localhost:5173`).
 | `Ctrl/Cmd + Z` | Undo |
 | `Ctrl/Cmd + Shift + Z` or `Ctrl/Cmd + Y` | Redo |
 | `Ctrl/Cmd + R` | Rescale active layer axes |
+| `Ctrl/Cmd + K` | Search available commands and workspace utilities |
 | `Delete` / `Backspace` | Delete selected graph node |
 | `Esc` | Return to Select tool (in Graph view) |
+| Graph toolbar **Scale In** | Drag a region to zoom into its bounds |
+| Graph toolbar **Scale Out** | Click to restore previous axis bounds |
+| Graph toolbar **Equation** | Click to place an editable LaTeX equation |
+| Graph toolbar **Highlight** | Click a data point to toggle a persistent marker; edit its color in the series inspector |
+| Graph toolbar **Highlight** | Click a data point to toggle a persistent highlight marker |
 | Drag & drop | Drop a `.csv`/`.tsv`/`.txt` file to import data, or a `.json` project file to load a workspace |
 
 ## Project Structure

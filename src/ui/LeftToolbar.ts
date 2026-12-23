@@ -15,6 +15,8 @@ const GRAPH_TOOLS: ToolSpec[] = [
     label: 'Select',
     title: 'Pointer / Pan / Zoom (Esc)',
   },
+  { mode: 'scale-in', icon: '⊞', label: 'Scale In', title: 'Drag a rectangle to zoom into that plot region' },
+  { mode: 'scale-out', icon: '⊟', label: 'Scale Out', title: 'Restore the previous axis bounds' },
   {
     mode: 'range-select',
     icon: '⇥⇤',
@@ -39,12 +41,15 @@ const GRAPH_TOOLS: ToolSpec[] = [
     label: 'Text',
     title: 'Add Text Annotation',
   },
+  { mode: 'add-equation', icon: 'Σ', label: 'Equation', title: 'Place an editable LaTeX equation annotation' },
   {
     mode: 'data-reader',
     icon: '⊕',
     label: 'Reader',
     title: 'Data Reader Crosshair (Snap to points)',
   },
+  { mode: 'data-highlight', icon: '✦', label: 'Highlight', title: 'Click a plotted point to toggle its highlight marker' },
+  { mode: 'surface-rotate', icon: '⟳', label: 'Rotate 3D', title: 'Drag a 3D surface to rotate its view' },
 ];
 
 export class LeftToolbar {

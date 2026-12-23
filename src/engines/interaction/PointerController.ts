@@ -72,6 +72,10 @@ type DragSession =
       origHeight: number;
       startPageX: number;
       startPageY: number;
+    }
+  | {
+      mode: 'surface-rotate'; layerId: string; seriesId: string;
+      startPageX: number; startPageY: number; startAzimuth: number; startElevation: number;
     };
 
 function pointToSegmentDistSq(
@@ -168,14 +172,19 @@ export class PointerController {
     const tool = this.store.getActiveTool();
     switch (tool) {
       case 'data-reader':
+      case 'data-highlight':
       case 'draw-arrow':
       case 'draw-line':
         this.canvas.style.cursor = 'crosshair';
         break;
       case 'range-select':
+      case 'scale-in':
         this.canvas.style.cursor = 'col-resize';
         break;
+      case 'scale-out': this.canvas.style.cursor = 'zoom-out'; break;
+      case 'surface-rotate': this.canvas.style.cursor = 'grab'; break;
       case 'add-text':
+      case 'add-equation':
         this.canvas.style.cursor = 'text';
         break;
       default:
@@ -449,6 +458,34 @@ export class PointerController {
     const activeLayer = hoveredLayer ?? this.store.getActiveLayer();
     const tool = this.store.getActiveTool();
 
+    if (tool === 'data-highlight') {
+      if (!activeLayer) return;
+      const nearest = this.nearestDataPoint(activeLayer, pt);
+      if (nearest) {
+        this.store.togglePointHighlight(nearest.seriesId, nearest.index);
+        this.store.setSelectedNode(nearest.seriesId);
+      }
+      return;
+    }
+    if (tool === 'surface-rotate') {
+      const surface = activeLayer?.series.find((series) => series.plotType === 'surface');
+      if (!activeLayer || !surface) return;
+      this.store.beginTransaction();
+      this.drag = { mode: 'surface-rotate', layerId: activeLayer.id, seriesId: surface.id, startPageX: pt.x, startPageY: pt.y, startAzimuth: surface.surfaceAzimuth ?? -0.7, startElevation: surface.surfaceElevation ?? 0.65 };
+      this.updateCursor(); return;
+    }
+
+    if (tool === 'scale-out') {
+      if (activeLayer) this.store.zoomOut(activeLayer.id);
+      return;
+    }
+    if (tool === 'scale-in') {
+      if (!activeLayer) return;
+      this.drag = { mode: 'zoom-rect', layerId: activeLayer.id, startPageX: pt.x, startPageY: pt.y };
+      this.showZoomMarquee(pt.x, pt.y, 0, 0);
+      return;
+    }
+
     // Middle-click, Spacebar-drag, or Shift+drag marquee zoom
     if (e.button === 1 || this.spacePressed) {
       if (!activeLayer) return;
@@ -619,14 +656,14 @@ export class PointerController {
       return;
     }
 
-    if (tool === 'add-text') {
+    if (tool === 'add-text' || tool === 'add-equation') {
       if (!activeLayer) return;
       const anchor = pageToAnchorSpace(pt, 'layer', activeLayer);
       const newTextNode: AnnotationNode = {
         id: `ann-text-${Date.now()}`,
         type: 'text',
         anchor,
-        text: 'Label',
+        text: tool === 'add-equation' ? '$f(x)$' : 'Label',
       };
       this.store.addAnnotation(activeLayer.id, newTextNode, true);
       this.openInlineTextEditor(pt.x, pt.y, newTextNode.text, (nextText) => {
@@ -655,6 +692,22 @@ export class PointerController {
       };
     }
   };
+
+  private nearestDataPoint(layer: GraphLayer, pt: { x: number; y: number }): { seriesId: string; index: number } | null {
+    let best = 14 * 14; let result: { seriesId: string; index: number } | null = null;
+    for (const series of layer.series) {
+      const xs = this.dataStore.getColumn(series.xCol); const ys = this.dataStore.getColumn(series.yCol);
+      if (!xs || !ys) continue;
+      for (let i = 0; i < Math.min(xs.length, ys.length); i++) {
+        if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) continue;
+        const x = layer.rect.x + forwardScale(xs[i], layer.xAxis) * layer.rect.width;
+        const y = layer.rect.y + (1 - forwardScale(ys[i], layer.yAxis)) * layer.rect.height;
+        const dist = (pt.x - x) ** 2 + (pt.y - y) ** 2;
+        if (dist < best) { best = dist; result = { seriesId: series.id, index: i }; }
+      }
+    }
+    return result;
+  }
 
   private onPointerMove = (e: PointerEvent): void => {
     const graph = this.store.getActiveGraph();
@@ -831,6 +884,16 @@ export class PointerController {
           }
         }
       });
+      return;
+    }
+
+    if (drag.mode === 'surface-rotate') {
+      this.store.updateLive((g) => {
+        const surface = g.layers.find((layer) => layer.id === drag.layerId)?.series.find((series) => series.id === drag.seriesId);
+        if (!surface) return;
+        surface.surfaceAzimuth = drag.startAzimuth + (pt.x - drag.startPageX) / 180;
+        surface.surfaceElevation = Math.max(-1.35, Math.min(1.35, drag.startElevation + (pt.y - drag.startPageY) / 180));
+      });
     }
   };
 
@@ -845,7 +908,8 @@ export class PointerController {
     if (
       session.mode === 'pan' ||
       session.mode === 'move-box' ||
-      session.mode === 'handle'
+      session.mode === 'handle' ||
+      session.mode === 'surface-rotate'
     ) {
       this.store.commitTransaction();
       return;
@@ -858,6 +922,8 @@ export class PointerController {
       const y2 = Math.max(session.startPageY, pt.y);
 
       if (x2 - x1 > 8 && y2 - y1 > 8) {
+        const zoomLayer = this.store.getActiveGraph()?.layers.find((layer) => layer.id === session.layerId);
+        if (zoomLayer) this.store.pushZoomHistory(zoomLayer);
         this.store.mutateGraph((g) => {
           const layer = g.layers.find((l) => l.id === session.layerId);
           if (!layer) return;

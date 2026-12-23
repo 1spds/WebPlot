@@ -5,6 +5,7 @@ import {
   TableNode,
 } from '../core/types';
 import { DataStore } from '../engines/data/DataStore';
+import { differentiateSignal, smoothFftLowPass, smoothMovingAverage, smoothSavitzkyGolay } from '../engines/analysis/SignalCalculus';
 
 export type AnalysisModelKind =
   | 'linear'
@@ -12,9 +13,17 @@ export type AnalysisModelKind =
   | 'poly3'
   | 'exp-decay'
   | 'gaussian'
+  | 'lorentzian'
+  | 'boltzmann'
   | 'damped-sine'
   | 'stats'
-  | 'calculus';
+  | 'calculus'
+  | 'smooth-sg'
+  | 'smooth-ma'
+  | 'fft-lowpass'
+  | 'derivative-1'
+  | 'derivative-2'
+  | 'model-compare';
 
 export type AnalysisMode =
   | AnalysisModelKind
@@ -43,6 +52,8 @@ interface FitComputation {
   params: Array<{ name: string; value: string; error?: string }>;
   rSquared?: number;
   evalFn?: (x: number) => number;
+  sampledX?: Float64Array;
+  sampledY?: Float64Array;
 }
 
 function solveLinearSystem(A: number[][], b: number[]): number[] {
@@ -187,6 +198,7 @@ export class AnalysisDialog {
   private modelSelect: HTMLSelectElement;
   private rangeCheckbox: HTMLInputElement;
   private previewPre: HTMLPreElement;
+  private applyButton!: HTMLButtonElement;
   private sources: DataSourceOption[] = [];
   private currentResult: FitComputation | null = null;
 
@@ -225,9 +237,17 @@ export class AnalysisDialog {
       <option value="poly3">Polynomial Fit (Order 3): y = c₀ + c₁x + c₂x² + c₃x³</option>
       <option value="exp-decay">Exponential Decay: y = y₀ + A·exp(-x/τ)</option>
       <option value="gaussian">Gaussian Peak: y = y₀ + A·exp(-(x-x_c)² / 2w²)</option>
+      <option value="lorentzian">Lorentzian Peak: y = y₀ + A / (1 + ((x-x_c)/γ)²)</option>
+      <option value="boltzmann">Boltzmann Sigmoid</option>
       <option value="damped-sine">Damped Sine: y = y₀ + A·exp(-x/τ)·sin(ωx + φ)</option>
+      <option value="model-compare">Model Comparison (AICc)</option>
       <option value="stats">Descriptive Statistics &amp; Area Integral</option>
       <option value="calculus">Calculus: Numerical Integral ∫y dx &amp; Derivative dy/dx</option>
+      <option value="smooth-sg">Savitzky-Golay Smoothing (9 points, order 2)</option>
+      <option value="smooth-ma">Moving Average Smoothing (7 points)</option>
+      <option value="fft-lowpass">FFT Low-Pass Smoothing (15% Nyquist)</option>
+      <option value="derivative-1">First Derivative dy/dx</option>
+      <option value="derivative-2">Second Derivative d²y/dx²</option>
     `;
 
     this.rangeCheckbox = document.createElement('input');
@@ -260,13 +280,13 @@ export class AnalysisDialog {
     cancelBtn.textContent = 'Cancel';
     cancelBtn.addEventListener('click', () => this.close());
 
-    const applyBtn = document.createElement('button');
-    applyBtn.type = 'button';
-    applyBtn.className = 'ow-btn ow-btn-primary';
-    applyBtn.textContent = 'Apply & Generate Report';
-    applyBtn.addEventListener('click', () => this.applyAnalysis());
+    this.applyButton = document.createElement('button');
+    this.applyButton.type = 'button';
+    this.applyButton.className = 'ow-btn ow-btn-primary';
+    this.applyButton.textContent = 'Apply & Generate Report';
+    this.applyButton.addEventListener('click', () => this.applyAnalysis());
 
-    footer.append(cancelBtn, applyBtn);
+    footer.append(cancelBtn, this.applyButton);
     modal.append(header, body, footer);
     this.backdrop.appendChild(modal);
     document.body.appendChild(this.backdrop);
@@ -294,10 +314,18 @@ export class AnalysisDialog {
       nonlinear: 'damped-sine',
       'exp-decay': 'exp-decay',
       gaussian: 'gaussian',
+      lorentzian: 'lorentzian',
+      boltzmann: 'boltzmann',
       'damped-sine': 'damped-sine',
       statistics: 'stats',
       stats: 'stats',
       calculus: 'calculus',
+      'smooth-sg': 'smooth-sg',
+      'smooth-ma': 'smooth-ma',
+      'fft-lowpass': 'fft-lowpass',
+      'derivative-1': 'derivative-1',
+      'derivative-2': 'derivative-2',
+      'model-compare': 'model-compare',
     };
     if (defaultMode) {
       this.modelSelect.value = aliasMap[defaultMode];
@@ -413,13 +441,23 @@ export class AnalysisDialog {
     const data = this.getFilteredXY();
     if (!data || data.xs.length < 2) {
       this.currentResult = null;
+      this.applyButton.disabled = true;
       this.previewPre.textContent = 'Insufficient numeric points in selected range.';
       return;
     }
 
     const model = this.modelSelect.value as AnalysisModelKind;
-    const result = this.evaluateModel(model, data.xs, data.ys);
+    let result: FitComputation;
+    try {
+      result = this.evaluateModel(model, data.xs, data.ys);
+    } catch (error) {
+      this.currentResult = null;
+      this.applyButton.disabled = true;
+      this.previewPre.textContent = error instanceof Error ? error.message : 'Could not run this analysis.';
+      return;
+    }
     this.currentResult = result;
+    this.applyButton.disabled = false;
 
     const lines = [
       `Model: ${result.label}  (N = ${data.xs.length})`,
@@ -537,6 +575,60 @@ export class AnalysisDialog {
       };
     }
 
+    if (model === 'smooth-sg' || model === 'smooth-ma' || model === 'fft-lowpass' || model === 'derivative-1' || model === 'derivative-2') {
+      const pairs = xs.map((x, i) => ({ x, y: ys[i] })).sort((a, b) => a.x - b.x);
+      const xData = Float64Array.from(pairs.map((pair) => pair.x));
+      const yData = Float64Array.from(pairs.map((pair) => pair.y));
+      const transformed = model === 'smooth-sg'
+        ? smoothSavitzkyGolay(xData, yData, 9, 2)
+        : model === 'smooth-ma'
+          ? smoothMovingAverage(xData, yData, 7)
+          : model === 'fft-lowpass'
+            ? smoothFftLowPass(xData, yData, 0.15)
+            : differentiateSignal(xData, yData, model === 'derivative-1' ? 1 : 2);
+      return {
+        label: transformed.label,
+        formulaTex: model === 'smooth-sg' ? 'Savitzky-Golay local polynomial smoothing' : model === 'smooth-ma' ? 'Centered moving average' : model === 'fft-lowpass' ? 'FFT low-pass on a uniform X grid' : model === 'derivative-1' ? '$dy/dx$ (three-point Lagrange)' : '$d^2y/dx^2$ (three-point Lagrange)',
+        params: [
+          { name: 'Points', value: String(transformed.x.length) },
+          { name: 'Method', value: transformed.label },
+          ...(model === 'fft-lowpass' ? [{ name: 'Grid', value: 'Uniform X interpolation; reflected boundary padding' }] : []),
+        ],
+        sampledX: transformed.x,
+        sampledY: transformed.yOutput,
+      };
+    }
+
+    if (model === 'model-compare') {
+      const candidates: AnalysisModelKind[] = ['linear', 'poly2', 'poly3', 'exp-decay', 'gaussian', 'lorentzian', 'boltzmann', 'damped-sine'];
+      const comparisons = candidates.flatMap((candidate) => {
+        try {
+          const fit = this.evaluateModel(candidate, xs, ys);
+          if (!fit.evalFn) return [];
+          const residuals = xs.map((x, index) => ys[index] - fit.evalFn!(x));
+          const sse = residuals.reduce((sum, residual) => sum + residual * residual, 0);
+          const k = fit.params.length;
+          if (n <= k + 1) return [];
+          const aicc = n * Math.log(Math.max(Number.EPSILON, sse / n)) + 2 * k + (2 * k * (k + 1)) / (n - k - 1);
+          return [{ fit, aicc, rmse: Math.sqrt(sse / n), rSquared: computeRSquared(ys, xs.map(fit.evalFn)) }];
+        } catch { return []; }
+      }).sort((a, b) => a.aicc - b.aicc);
+      if (!comparisons.length) throw new Error('Model comparison needs more finite points than the candidate model parameter counts.');
+      const best = comparisons[0];
+      return {
+        label: `Model Comparison (best: ${best.fit.label})`,
+        formulaTex: 'AIC_c = n ln(SSE/n) + 2k + 2k(k+1)/(n-k-1)',
+        evalFn: best.fit.evalFn,
+        rSquared: best.rSquared,
+        params: [
+          { name: 'Best Model', value: best.fit.label },
+          { name: 'Best AICc', value: best.aicc.toPrecision(6) },
+          { name: 'Best RMSE', value: best.rmse.toPrecision(6) },
+          ...comparisons.map((item) => ({ name: `${item.fit.label} AICc`, value: item.aicc.toPrecision(6) })),
+        ],
+      };
+    }
+
     if (model === 'linear' || model === 'poly2' || model === 'poly3') {
       const deg = model === 'linear' ? 1 : model === 'poly2' ? 2 : 3;
       const m = deg + 1;
@@ -622,6 +714,47 @@ export class AnalysisDialog {
       };
     }
 
+    if (model === 'lorentzian') {
+      let peakIdx = 0;
+      for (let i = 1; i < n; i++) if (ys[i] > ys[peakIdx]) peakIdx = i;
+      const p0 = [yMin, ys[peakIdx] - yMin, xs[peakIdx], Math.max(1e-4, (xMax - xMin) / 8)];
+      const fn = (x: number, p: number[]) => p[0] + p[1] / (1 + ((x - p[2]) / Math.max(1e-8, Math.abs(p[3]))) ** 2);
+      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn);
+      const evalFn = (x: number) => fn(x, params);
+      return {
+        label: 'Lorentzian Peak Fit',
+        formulaTex: '$y = y_0 + A/(1 + ((x-x_c)/\\gamma)^2)$',
+        rSquared: computeRSquared(ys, xs.map(evalFn)),
+        evalFn,
+        params: [
+          { name: 'y0', value: params[0].toPrecision(5), error: stdErr[0].toPrecision(3) },
+          { name: 'A', value: params[1].toPrecision(5), error: stdErr[1].toPrecision(3) },
+          { name: 'x_c', value: params[2].toPrecision(5), error: stdErr[2].toPrecision(3) },
+          { name: 'FWHM', value: (2 * Math.abs(params[3])).toPrecision(5) },
+        ],
+      };
+    }
+
+    if (model === 'boltzmann') {
+      const direction = ys[n - 1] >= ys[0] ? -1 : 1;
+      const p0 = [yMin, yMax - yMin, 0.5 * (xMin + xMax), direction * Math.max(1e-4, (xMax - xMin) / 10)];
+      const fn = (x: number, p: number[]) => p[0] + p[1] / (1 + Math.exp(Math.max(-60, Math.min(60, (x - p[2]) / (Math.sign(p[3] || 1) * Math.max(1e-7, Math.abs(p[3])))))));
+      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn, 120);
+      const evalFn = (x: number) => fn(x, params);
+      return {
+        label: 'Boltzmann Sigmoidal Fit',
+        formulaTex: '$y = y_0 + A/(1 + e^{(x-x_0)/k})$',
+        rSquared: computeRSquared(ys, xs.map(evalFn)),
+        evalFn,
+        params: [
+          { name: 'y0', value: params[0].toPrecision(5), error: stdErr[0].toPrecision(3) },
+          { name: 'A', value: params[1].toPrecision(5), error: stdErr[1].toPrecision(3) },
+          { name: 'x0', value: params[2].toPrecision(5), error: stdErr[2].toPrecision(3) },
+          { name: 'k', value: params[3].toPrecision(5), error: stdErr[3].toPrecision(3) },
+        ],
+      };
+    }
+
     const span = Math.max(1e-4, xMax - xMin);
     const p0 = [
       0.5 * (yMax + yMin),
@@ -671,7 +804,10 @@ export class AnalysisDialog {
     let fitX: Float64Array | undefined;
     let fitY: Float64Array | undefined;
 
-    if (res.evalFn) {
+    if (res.sampledX && res.sampledY) {
+      fitX = res.sampledX;
+      fitY = res.sampledY;
+    } else if (res.evalFn) {
       const xMin = Math.min(...xs);
       const xMax = Math.max(...xs);
       const steps = 240;
@@ -683,11 +819,13 @@ export class AnalysisDialog {
         fitY[i] = res.evalFn(xv);
       }
 
+    }
+
+    if (fitX && fitY) {
       const xColKey = `fit:${stamp}:x`;
       const yColKey = `fit:${stamp}:y`;
       this.dataStore.setColumn(xColKey, fitX);
       this.dataStore.setColumn(yColKey, fitY);
-
       fittedSeries = {
         id: `series-fit-${stamp}`,
         type: 'series',
@@ -695,11 +833,7 @@ export class AnalysisDialog {
         xCol: xColKey,
         yCol: yColKey,
         plotType: 'line',
-        styleOverrides: {
-          strokeColor: '#dc2626',
-          strokeWidth: 2.25,
-          showMarkers: false,
-        },
+        styleOverrides: { strokeColor: '#dc2626', strokeWidth: 2.25, showMarkers: false },
       };
     }
 

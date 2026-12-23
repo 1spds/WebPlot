@@ -20,15 +20,18 @@ export class WorkbookGrid {
   private store: ProjectStore;
   private dataStore: DataStore;
   private lastClickedColId: string | null = null;
+  private getBookId?: () => string | undefined;
 
   constructor(options: {
     container: HTMLElement;
     store: ProjectStore;
     dataStore: DataStore;
+    getBookId?: () => string | undefined;
   }) {
     this.container = options.container;
     this.store = options.store;
     this.dataStore = options.dataStore;
+    this.getBookId = options.getBookId;
 
     this.render();
 
@@ -60,7 +63,9 @@ export class WorkbookGrid {
   }
 
   public render(): void {
-    const activeSheet = this.store.getActiveSheet();
+    const activeSheet = this.getBookId
+      ? this.store.getBookSheet(this.getBookId() ?? '')
+      : this.store.getActiveSheet();
     if (!activeSheet) {
       this.container.innerHTML = '';
       return;
@@ -84,12 +89,15 @@ export class WorkbookGrid {
     addColBtn.type = 'button';
     addColBtn.className = 'wb-btn';
     addColBtn.textContent = '+ Add Column';
+    const addColRole = document.createElement('select');
+    addColRole.className = 'wb-role-select'; addColRole.title = 'Role for the new column';
+    for (const role of ROLE_CYCLE) { const option = document.createElement('option'); option.value = role; option.textContent = role === 'YErr' ? 'yEr±' : role === 'XErr' ? 'xEr±' : role; option.selected = role === 'Y'; addColRole.append(option); }
     addColBtn.addEventListener('click', () => {
       this.store.dispatch({
         type: 'ADD_COLUMN',
         bookId: book.id,
         sheetId: sheet.id,
-        role: 'Y',
+        role: addColRole.value as ColumnRole,
       });
     });
 
@@ -115,21 +123,28 @@ export class WorkbookGrid {
     const addRowBtn = document.createElement('button');
     addRowBtn.type = 'button';
     addRowBtn.className = 'wb-btn';
-    addRowBtn.textContent = '+10 Rows';
+    addRowBtn.textContent = '+ Add Row';
+    addRowBtn.title = 'Append one empty row';
     addRowBtn.addEventListener('click', () => {
-      const firstCol = sheet.columns[0];
-      if (!firstCol) return;
       this.store.dispatch({
-        type: 'SET_CELL',
+        type: 'ADD_ROWS',
         bookId: book.id,
         sheetId: sheet.id,
-        colId: firstCol.id,
-        rowIndex: sheet.rowCount + 9,
-        value: NaN,
+        count: 1,
       });
     });
 
-    actionBar.append(titleSpan, addColBtn, fillXBtn, addRowBtn);
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'wb-btn';
+    clearBtn.textContent = 'Clear Sheet';
+    clearBtn.title = 'Clear numeric and text cell values; this can be undone';
+    clearBtn.addEventListener('click', () => {
+      if (!window.confirm(`Clear all values in ${sheet.name}? This can be undone.`)) return;
+      this.store.dispatch({ type: 'CLEAR_SHEET', bookId: book.id, sheetId: sheet.id });
+    });
+
+    actionBar.append(titleSpan, addColRole, addColBtn, fillXBtn, addRowBtn, clearBtn);
     this.container.appendChild(actionBar);
 
     // 2. Scrollable OriginPro Spreadsheet Grid
