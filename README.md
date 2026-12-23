@@ -53,7 +53,6 @@ Vite will print the local URL (typically `http://localhost:5173`).
 | Graph toolbar **Scale In** | Drag a region to zoom into its bounds |
 | Graph toolbar **Scale Out** | Click to restore previous axis bounds |
 | Graph toolbar **Equation** | Click to place an editable LaTeX equation |
-| Graph toolbar **Highlight** | Click a data point to toggle a persistent marker; edit its color in the series inspector |
 | Graph toolbar **Highlight** | Click a data point to toggle a persistent highlight marker |
 | Drag & drop | Drop a `.csv`/`.tsv`/`.txt` file to import data, or a `.json` project file to load a workspace |
 
@@ -70,7 +69,7 @@ Vite will print the local URL (typically `http://localhost:5173`).
     ├── styles.css            # Workbench layout and theme styles
     ├── core/                 # Project/workspace state, types, coordinates, and plot factory
     │   ├── coordinates.ts    # Page / Layer / Data coordinate math and DisplayList types
-    │   ├── PlotFactory.ts    # Graph presets (Line, Scatter, Double-Y, Panels, Column, Area)
+    │   ├── PlotFactory.ts    # Graph presets, including contour and surface plots
     │   ├── ProjectStore.ts   # Reactive project state, commands, and Undo/Redo stack
     │   ├── WorkspaceStore.ts # Project/utility tabs and persisted layout preferences
     │   └── types.ts          # Shared document, analysis, and tool types
@@ -83,6 +82,8 @@ Vite will print the local URL (typically `http://localhost:5173`).
     │   └── property/         # Style resolver and defaults
     └── ui/                   # DOM workbench panels (MenuBar, PlotBar, TabBar, WorkbookGrid, etc.)
 ```
+
+See [PROJECT_LAYOUT.md](PROJECT_LAYOUT.md) for the detailed directory guide, module responsibilities, and data-to-graph flow.
 
 ## Documentation
 
