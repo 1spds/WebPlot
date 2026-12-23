@@ -1,26 +1,19 @@
 # WebPlot
 
-A browser-based scientific plotting, spreadsheet, and curve-fitting workbench built with **TypeScript**, **Vite**, **Canvas 2D**, and **KaTeX**.
+A browser-based scientific plotting and analysis workbench built with **TypeScript**, **Vite**, **Canvas 2D**, and **KaTeX**.
 
 ## Features
 
-- **Multi-workbook spreadsheets** — Manage multiple workbooks and worksheets with typed column roles (`X`, `Y`, `YErr`), metadata rows (`Long Name`, `Units`, `Comments`), and `F(x)=` column formulas (e.g. `sin(col(A))`).
-- **Publication-grade plotting** — Create Line, Scatter, Line + Symbol, Double-Y, Stacked Panels, Column, and Area plots with strict per-layer clipping, error bars, minor ticks, and interactive drag/resize legends and result tables.
-- **Curve fitting & signal calculus** —
-  - Linear and polynomial regression (Householder QR OLS/WLS) with `R²`, standard errors, and 95% confidence bands.
-  - Nonlinear Levenberg-Marquardt fitting (Gaussian, Lorentzian, Exponential, Boltzmann, plus custom user-entered equations via a safe AST evaluator).
-  - Sub-domain `[x1, x2]` range cursors for targeted fitting, peak integration (Trapezoid/Simpson), FWHM, Savitzky-Golay smoothing, and derivatives.
-- **LaTeX annotations & vector export** — Render `$...$` KaTeX math in graph text, titles, and labels; export lossless **SVG** and high-DPI (300 DPI) **PNG**.
-- **Local persistence & import** — Drag-and-drop or import CSV/TSV files, and save/restore full workspaces as `.wp.json` (legacy `.owp.json` files are still accepted).
-- **Workspace utilities** — Settings, Help, and Profile open as singleton utility tabs. Layout preferences persist locally and remain outside project undo history. Press `Ctrl/Cmd + K` to search available commands.
-- **Multiple open projects** — Create, switch between, and close projects from the top bar. Each project keeps its own books, graphs, undo history, and dirty indicator in memory; Save Project writes the active project.
-- **Worksheet summaries** — Column inspection includes median and quartiles; select two numeric columns and use Correlation for paired Pearson correlation.
-- **Graph and data split view** — Open a graph and choose Split Data View to keep its source worksheet visible while editing values.
-- **Contextual inspector** — Properties, Analysis, and Data Layers views expose axis/series settings, summary values, analysis launchers, and graph layer navigation.
-- **Axis controls** — X and Y axes expose manual major tick increments and minor tick counts, plus a configurable grid color.
-- **Inferential statistics** — Two selected numeric columns run Welch’s two-sample t-test; three or more run one-way ANOVA. A Jarque–Bera normality approximation is available for one selected column. Graphs can be printed or saved to PDF through the browser print dialog.
-- **Normal Q-Q plots** — Create a scatter graph of sorted observations against theoretical standard-normal quantiles from a selected worksheet column.
-- **Contour and surface plots** — Build contour lines or an isometric color-mapped surface from selected X, Y, and Z columns on a complete rectangular grid.
+- **Workbooks and formulas** — Manage multiple workbooks and worksheets, assign `X`, `Y`, error, and `Z` column roles, edit column metadata, and calculate column values with formulas such as `sin(col(A))`.
+- **Graphing** — Create line, scatter, line-symbol, error-bar, double-Y, stacked-panel, column, area, contour, and surface plots. Graphs support annotations, legends, result tables, and point highlighting.
+- **Curve fitting** — Fit linear and polynomial curves, exponential decay, Gaussian and Lorentzian peaks, Boltzmann sigmoids, and damped sine models. Compare supported models using AICc. Fit and signal analysis can use the selected X range.
+- **Signal analysis** — Calculate numerical integrals and derivative summaries; create Savitzky–Golay, moving-average, and FFT low-pass smoothing curves, plus first- and second-derivative curves.
+- **Statistics** — View descriptive summaries and quartiles, calculate Pearson correlation, run Welch’s two-sample t-test or one-way ANOVA, and create normal Q-Q plots. The normality command uses a Jarque–Bera approximation; it is not Shapiro–Wilk.
+- **Contour and surface plots** — Create contour lines or a rotatable, isometric color-mapped surface from X, Y, and Z data on a complete rectangular grid.
+- **Project workspaces** — Keep multiple projects open with separate workbook, graph, and data state. Project contents autosave in browser-local IndexedDB and return after reload. Export or restore a portable `.wp.json` project file; legacy `.owp.json` files are also accepted.
+- **Import and export** — Import CSV, TSV, or text data by file picker or drag and drop. Export graphs as SVG or high-resolution PNG, or print/save to PDF through the browser.
+- **Workspace utilities** — Settings, Help, and Profile open as singleton utility tabs. Layout preferences persist locally. Press `Ctrl/Cmd + K` to search commands.
+- **Split view and inspection** — View a graph alongside its worksheet. The Properties, Analysis, and Data Layers inspector provides axis and series controls, summaries, analysis actions, and layer navigation.
 
 ## Getting Started
 
@@ -75,15 +68,16 @@ Vite will print the local URL (typically `http://localhost:5173`).
 └── src/
     ├── main.ts               # Bootstraps stores, engines, UI panels, shortcuts, and drag-and-drop
     ├── styles.css            # Workbench layout and theme styles
-    ├── core/                 # Pure state, types, coordinate projection, and plot factory (no DOM)
+    ├── core/                 # Project/workspace state, types, coordinates, and plot factory
     │   ├── coordinates.ts    # Page / Layer / Data coordinate math and DisplayList types
     │   ├── PlotFactory.ts    # Graph presets (Line, Scatter, Double-Y, Panels, Column, Area)
-    │   ├── ProjectStore.ts   # Reactive state, tabs, command dispatch, and Undo/Redo stack
+    │   ├── ProjectStore.ts   # Reactive project state, commands, and Undo/Redo stack
+    │   ├── WorkspaceStore.ts # Project/utility tabs and persisted layout preferences
     │   └── types.ts          # Shared document, analysis, and tool types
     ├── engines/
-    │   ├── analysis/         # Linear regression, Levenberg-Marquardt, custom AST eval, calculus
+    │   ├── analysis/         # Fitting, signal processing, and statistical calculations
     │   ├── canvas/           # Canvas 2D renderer, KaTeX rasterizer, SVG & PNG exporters
-    │   ├── data/             # Float64Array DataStore, CSV importer, formula engine, serializer
+    │   ├── data/             # DataStore, CSV importer, formula engine, project serializer/persistence
     │   ├── interaction/      # Pointer/tool controller (select, range, draw, text, data reader)
     │   ├── plotting/         # Scene compiler (GraphPage → DisplayList)
     │   └── property/         # Style resolver and defaults
