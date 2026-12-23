@@ -12,6 +12,22 @@ Summary of notable milestones reconstructed from git history and release notes.
 - Aligned `package.json` version to `0.4.1`, added `typecheck` script, and updated remaining `OriginWeb` / `.owp.json` defaults while keeping legacy `.owp.json` import support.
 - Fixed UTF-8 mojibake (`±1σ sensor noise`) in demo project data (`src/engines/data/ProjectSerializer.ts`).
 
+## v1.1
+
+### Added
+- Multi-project workspaces with separate project content, browser-local IndexedDB autosave, and restore-on-reload. Portable `.wp.json` save/open remains available, with legacy `.owp.json` import support.
+- Singleton Settings, Help, and Profile utility tabs, persistent layout preferences, and a `Ctrl/Cmd + K` command search.
+- Contour plots and rotatable isometric surface plots for complete rectangular X/Y/Z grids.
+- Savitzky–Golay, moving-average, and FFT low-pass smoothing; first- and second-derivative output curves.
+- Lorentzian peak and Boltzmann sigmoid fitting, plus AICc comparison across supported fit models.
+- Worksheet summaries with quartiles, Pearson correlation, Welch’s t-test, one-way ANOVA, Jarque–Bera normality approximation, and normal Q-Q plots.
+- Graph/data split view, point highlighting, explicit scale-in/scale-out controls with zoom history, and expanded series/axis inspection.
+- `PROJECT_LAYOUT.md`, documenting source responsibilities and the data-to-graph flow.
+
+### Notes
+- The normality command is a Jarque–Bera approximation; Shapiro–Wilk is not implemented.
+- Surface plots use a rotatable isometric Canvas 2D projection.
+
 ## v0.4.1
 
 - Full-bleed responsive graph stage via `ResizeObserver`.
