@@ -559,8 +559,7 @@ export class PropertyInspector {
         { value: 'scatter', label: 'Scatter' },
         { value: 'line-symbol', label: 'Line + Symbol' },
         { value: 'column', label: 'Column / Bar' },
-        { value: 'area', label: 'Area' },
-        { value: 'contour', label: 'Contour' },
+        { value: 'box', label: 'Box Plot' },
         { value: 'surface', label: '3D Surface' },
       ],
       (val) => {

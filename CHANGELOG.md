@@ -4,6 +4,22 @@ Summary of stages of the application, reconstructed from git history and release
 
 ## Unreleased
 
+## v1.1.1
+
+### Added and changed
+
+- Reorganized the workbar to File, Plot, and Fitting; removed the separate plot bar and SVG export command.
+- Moved workbook actions to an icon-only left toolbar and added status-bar action hints.
+- Added spreadsheet cell range selection, rectangular multi-cell paste, Ctrl/Cmd+A selection, Enter-to-move-down, and arrow-key navigation.
+- Added project and graph export menus, including named PNG export with DPI selection and browser PDF printing.
+- Added multiple-Y and box-plot presets and removed Area, Contour, and Stacked Panels from the plot controls.
+- Added custom polynomial degree fitting and custom curve expressions with editable starting values and fixed-parameter controls.
+- Removed model comparison from the fitting UI and updated the project documentation.
+
+### Import note
+
+- CSV, TSV, and text imports are supported. Legacy `.xls` parsing remains unavailable in this build because the maintained spreadsheet package could not be installed from the approved package source.
+
 ### Repository Cleanup
 
 - Normalized all text files to UTF-8 (no BOM) and LF line endings; added `.gitattributes` and `.editorconfig`.

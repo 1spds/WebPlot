@@ -4,14 +4,13 @@ A browser-based scientific plotting and analysis workbench built with **TypeScri
 
 ## Features
 
-- **Workbooks and formulas** — Manage multiple workbooks and worksheets, assign `X`, `Y`, error, and `Z` column roles, edit column metadata, and calculate column values with formulas such as `sin(col(A))`.
-- **Graphing** — Create line, scatter, line-symbol, error-bar, double-Y, stacked-panel, column, area, contour, and surface plots. Graphs support annotations, legends, result tables, and point highlighting.
-- **Curve fitting** — Fit linear and polynomial curves, exponential decay, Gaussian and Lorentzian peaks, Boltzmann sigmoids, and damped sine models. Compare supported models using AICc. Fit and signal analysis can use the selected X range.
+- **Workbooks and formulas** — Manage multiple workbooks and worksheets, assign `X`, `Y`, error, and `Z` column roles, edit column metadata, calculate column values with formulas such as `sin(col(A))`, and paste rectangular cell ranges from a spreadsheet.
+- **Graphing** — Create scatter, line, line-symbol, multiple-Y, error-bar, 3D surface, column, and box plots. Graphs support annotations, legends, result tables, and point highlighting.
+- **Curve fitting** — Fit linear, quadratic, cubic, and user-degree polynomials, plus exponential decay, Gaussian and Lorentzian peaks, Boltzmann sigmoids, damped sine, and custom functions. Nonlinear fits expose starting values and fixed-parameter controls. Fits can use the selected X range.
 - **Signal analysis** — Calculate numerical integrals and derivative summaries; create Savitzky–Golay, moving-average, and FFT low-pass smoothing curves, plus first- and second-derivative curves.
 - **Statistics** — View descriptive summaries and quartiles, calculate Pearson correlation, run Welch’s two-sample t-test or one-way ANOVA, and create normal Q-Q plots. The normality command uses a Jarque–Bera approximation; it is not Shapiro–Wilk.
-- **Contour and surface plots** — Create contour lines or a rotatable, isometric color-mapped surface from X, Y, and Z data on a complete rectangular grid.
 - **Project workspaces** — Keep multiple projects open with separate workbook, graph, and data state. Project contents autosave in browser-local IndexedDB and return after reload. Export or restore a portable `.wp.json` project file; legacy `.owp.json` files are also accepted.
-- **Import and export** — Import CSV, TSV, or text data by file picker or drag and drop. Export graphs as SVG or high-resolution PNG, or print/save to PDF through the browser.
+- **Import and export** — Import CSV, TSV, or text data by file picker or drag and drop. Export projects as `.wp.json`, graphs as high-resolution PNG, or print/save graphs to PDF through the browser. Legacy `.xls` import is not available in this build; save that workbook as CSV or TSV first.
 - **Workspace utilities** — Settings, Help, and Profile open as singleton utility tabs. Layout preferences persist locally. Press `Ctrl/Cmd + K` to search commands.
 - **Split view and inspection** — View a graph alongside its worksheet. The Properties, Analysis, and Data Layers inspector provides axis and series controls, summaries, analysis actions, and layer navigation.
 
@@ -48,6 +47,8 @@ Vite will print the local URL (typically `http://localhost:5173`).
 | `Ctrl/Cmd + Shift + Z` or `Ctrl/Cmd + Y` | Redo |
 | `Ctrl/Cmd + R` | Rescale active layer axes |
 | `Ctrl/Cmd + K` | Search available commands and workspace utilities |
+| `Ctrl/Cmd + A` (worksheet cell) | Select all worksheet cells |
+| `Enter` / Arrow keys (worksheet cell) | Commit and move through worksheet cells |
 | `Delete` / `Backspace` | Delete selected graph node |
 | `Esc` | Return to Select tool (in Graph view) |
 | Graph toolbar **Scale In** | Drag a region to zoom into its bounds |
@@ -75,12 +76,12 @@ Vite will print the local URL (typically `http://localhost:5173`).
     │   └── types.ts          # Shared document, analysis, and tool types
     ├── engines/
     │   ├── analysis/         # Fitting, signal processing, and statistical calculations
-    │   ├── canvas/           # Canvas 2D renderer, KaTeX rasterizer, SVG & PNG exporters
+    │   ├── canvas/           # Canvas 2D renderer, KaTeX rasterizer, PNG exporter, and SVG utility
     │   ├── data/             # DataStore, CSV importer, formula engine, project serializer/persistence
     │   ├── interaction/      # Pointer/tool controller (select, range, draw, text, data reader)
     │   ├── plotting/         # Scene compiler (GraphPage → DisplayList)
     │   └── property/         # Style resolver and defaults
-    └── ui/                   # DOM workbench panels (MenuBar, PlotBar, TabBar, WorkbookGrid, etc.)
+    └── ui/                   # DOM workbench panels (MenuBar, LeftToolbar, TabBar, WorkbookGrid, etc.)
 ```
 
 See [PROJECT_LAYOUT.md](PROJECT_LAYOUT.md) for the detailed directory guide, module responsibilities, and data-to-graph flow.

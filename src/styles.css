@@ -54,6 +54,16 @@ body {
 .workbar-section-title { color: #94a3b8; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
 .workbar-section .menubar-group { gap: 2px; }
 .workbar-section .menu-btn { height: 25px; padding: 0 7px; font-size: 11px; }
+.plot-icon-btn { display: inline-grid; place-items: center; width: 29px; min-width: 29px; height: 29px !important; padding: 0 !important; border: 1px solid transparent; font-size: 15px !important; font-weight: 650; }
+.workbar-menu { position: relative; display: inline-flex; align-items: center; }
+.workbar-menu > summary { list-style: none; cursor: pointer; }
+.workbar-menu > summary::-webkit-details-marker, .workbar-submenu > summary::-webkit-details-marker { display: none; }
+.workbar-menu-panel { position: fixed; z-index: 80; display: grid; min-width: 170px; padding: 4px; border: 1px solid var(--ow-border); border-radius: 5px; background: #1b2029; box-shadow: 0 8px 24px #0008; }
+.workbar-menu-panel button, .workbar-submenu > summary { min-height: 29px; padding: 5px 9px; border: 0; border-radius: 3px; text-align: left; color: var(--ow-text-light); background: transparent; font: inherit; cursor: pointer; }
+.workbar-menu-panel button:hover, .workbar-submenu > summary:hover { background: var(--ow-chrome-alt); }
+.workbar-submenu { position: relative; display: block; }
+.workbar-submenu > summary { display: block; list-style: none; }
+.workbar-submenu .workbar-menu-panel { top: 0; left: calc(100% + 2px); }
 
 .menubar-brand {
   font-weight: 700;
@@ -100,43 +110,6 @@ body {
 .menu-btn:disabled {
   opacity: 0.4;
   cursor: default;
-}
-
-/* 2. Context PlotBar */
-.plot-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--ow-chrome);
-  border-bottom: 1px solid var(--ow-border);
-  flex-shrink: 0;
-}
-.plotbar-section-title { align-self: stretch; display: flex; align-items: center; padding: 0 10px; color: #94a3b8; font-size: 9px; font-weight: 700; letter-spacing: .08em; border-right: 1px solid var(--ow-border); }
-
-.plotbar-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ow-muted-light);
-  margin-right: 4px;
-}
-
-.plot-preset-btn {
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid var(--ow-border);
-  border-radius: 4px;
-  background: var(--ow-chrome-alt);
-  color: var(--ow-text-light);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.plot-preset-btn:hover {
-  background: var(--ow-accent);
-  border-color: var(--ow-accent);
-  color: #ffffff;
 }
 
 /* 3. Document TabBar (Book1 | Graph1 | +) */
@@ -195,21 +168,8 @@ body {
   color: #fca5a5;
 }
 
-.tab-add-btn {
-  height: 22px;
-  width: 24px;
-  margin-left: 4px;
-  border: 1px solid var(--ow-border);
-  border-radius: 4px;
-  background: var(--ow-chrome);
-  color: var(--ow-text-light);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.tab-add-btn:hover {
-  background: var(--ow-accent);
-}
+.tab-view-btn { margin-left: auto; padding: 4px 9px; border: 1px solid var(--ow-border); border-radius: 4px; color: var(--ow-text-light); background: var(--ow-chrome); cursor: pointer; }
+.tab-view-btn:hover { border-color: var(--ow-accent); background: var(--ow-chrome-alt); }
 
 /* 4. Main 3-Column Body */
 .ow-main-body {
@@ -280,7 +240,7 @@ body {
 @media print {
   @page { size: landscape; margin: 10mm; }
   html, body, .ow-app-shell, .ow-main-body, .ow-center-stage { width: 100%; height: 100%; overflow: visible; background: #fff !important; }
-  .app-menubar, .plot-bar, .tab-bar, .left-toolbar, .property-inspector, .ow-statusbar, .layer-switcher, .ow-split-workbook, .utility-workspace { display: none !important; }
+  .app-menubar, .tab-bar, .left-toolbar, .property-inspector, .ow-statusbar, .layer-switcher, .ow-split-workbook, .utility-workspace { display: none !important; }
   .ow-main-body { display: block; }
   .ow-graph-stage { display: flex !important; width: 100%; height: 100%; padding: 0; overflow: visible; background: #fff; }
   .ow-canvas-wrap { width: 100%; height: 100%; box-shadow: none; }
@@ -323,6 +283,8 @@ body {
   border-color: var(--ow-accent);
   color: #93c5fd;
 }
+.left-tool-btn.workbook-tool-icon { width: 42px; height: 40px; }
+.left-tool-btn.workbook-tool-icon .tool-icon { font-size: 17px; }
 
 .tool-icon {
   font-size: 15px;
@@ -377,22 +339,6 @@ body {
   margin-right: auto;
 }
 
-.wb-btn {
-  height: 23px;
-  padding: 0 9px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #1e293b;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.wb-role-select { height: 26px; padding: 2px 6px; border: 1px solid var(--ow-border); border-radius: 4px; color: var(--ow-text-light); background: var(--ow-chrome-alt); }
-
-.wb-btn:hover {
-  background: #eff6ff;
-  border-color: var(--ow-accent);
-}
 
 .workbook-grid-scroll {
   flex: 1;
@@ -436,6 +382,8 @@ body {
 .grid-data-cell.col-selected {
   background: #dbeafe;
 }
+.grid-data-cell.cell-selected { background: #bfdbfe; outline: 1px solid #2563eb; outline-offset: -1px; }
+.grid-data-cell.cell-selected .grid-cell-input { background: transparent; }
 
 .col-role-cycle {
   margin-left: 6px;
@@ -559,22 +507,6 @@ body {
   color: #dc2626;
 }
 
-.sheet-add-btn {
-  height: 21px;
-  width: 24px;
-  margin-left: 4px;
-  border: 1px solid #94a3b8;
-  border-radius: 3px;
-  background: #f8fafc;
-  color: #0f172a;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.sheet-add-btn:hover {
-  background: #dbeafe;
-}
-
 /* Graph Stage & LayerSwitcher */
 .ow-graph-stage {
   position: relative;
@@ -584,7 +516,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 20px;
+  padding: 12px;
   background: #cfd7e3;
 }
 .ow-graph-stage.split-graph-stage { flex: 0 0 58%; min-height: 180px; }
@@ -844,6 +776,8 @@ body {
   border: 1px solid var(--ow-border);
   overflow: hidden;
 }
+.graph-export-dialog { padding: 0; border: 0; background: transparent; color: inherit; overflow: visible; }
+.graph-export-dialog::backdrop { background: rgba(10, 14, 22, 0.65); }
 
 .ow-modal-header,
 .ow-modal-footer {
@@ -908,6 +842,12 @@ body {
   max-height: 185px;
   overflow: auto;
 }
+.ow-fit-parameters { display: grid; gap: 6px; padding: 9px; border: 1px solid var(--ow-border); border-radius: 4px; background: #1d222b; }
+.fit-parameter-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(75px, 0.45fr); align-items: end; gap: 9px; }
+.fit-parameter-row > label { display: grid; gap: 3px; color: var(--ow-muted-light); font-size: 11px; }
+.fit-parameter-row .ow-input { width: 100%; }
+.fit-fixed-control { display: flex; align-items: center; gap: 4px; min-height: 28px; color: var(--ow-text-light); font-size: 11px; }
+.fit-fixed-control input { accent-color: var(--ow-accent); }
 
 .ow-btn {
   height: 28px;

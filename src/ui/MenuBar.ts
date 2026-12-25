@@ -1,6 +1,5 @@
 import { ProjectStore } from '../core/ProjectStore';
 import { ProjectSnapshot } from '../core/types';
-import { importCsvToNewWorkbook } from '../engines/data/CsvImporter';
 import { DataStore } from '../engines/data/DataStore';
 import {
   deserializeProjectFromJson,
@@ -8,9 +7,6 @@ import {
 } from '../engines/data/ProjectSerializer';
 import { AnalysisMode } from './AnalysisDialog';
 import { WorkspaceStore } from '../core/WorkspaceStore';
-import { makeColumnDataKey } from '../core/ProjectStore';
-import { jarqueBeraTest, oneWayAnova, welchTTest } from '../engines/analysis/Statistics';
-import { normalQuantile } from '../engines/analysis/Statistics';
 import { createGraphFromSelection } from '../core/PlotFactory';
 import { DisplayList } from '../core/coordinates';
 import { PlotPreset } from '../core/types';
@@ -80,7 +76,7 @@ export class MenuBar {
 
     const brand = document.createElement('div');
     brand.className = 'menubar-brand';
-    brand.textContent = 'WebPlot v0.4.1';
+    brand.textContent = 'WebPlot';
     topRow.appendChild(brand);
     this.projectTabsHost = document.createElement('div'); this.projectTabsHost.className = 'workspace-project-tabs'; topRow.append(this.projectTabsHost);
 
@@ -135,6 +131,8 @@ export class MenuBar {
     const pngItem = document.createElement('button'); pngItem.type = 'button'; pngItem.textContent = '.png'; pngItem.onclick = () => { exportMenu.open = false; graphMenu.open = false; this.openGraphExportDialog('png'); };
     const pdfItem = document.createElement('button'); pdfItem.type = 'button'; pdfItem.textContent = '.pdf'; pdfItem.onclick = () => { exportMenu.open = false; graphMenu.open = false; this.openGraphExportDialog('pdf'); };
     graphPanel.append(pngItem, pdfItem); graphMenu.append(graphSummary, graphPanel); exportPanel.append(exportProject, graphMenu); exportMenu.append(exportSummary, exportPanel);
+    this.positionMenuPanel(exportMenu, exportPanel);
+    this.positionMenuPanel(graphMenu, graphPanel, true);
     fileGroup.append(newProjectBtn, openBtn, exportMenu, this.projectInput);
 
     const plotItems: Array<{ preset: PlotPreset; icon: string; label: string; help: string }> = [
@@ -197,13 +195,28 @@ export class MenuBar {
       button.onclick = () => { menu.open = false; this.onOpenAnalysis(mode); };
       panel.append(button);
     }
-    menu.append(summary, panel); return menu;
+    menu.append(summary, panel); this.positionMenuPanel(menu, panel); return menu;
+  }
+
+  private positionMenuPanel(menu: HTMLDetailsElement, panel: HTMLElement, nested = false): void {
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return;
+      const summary = menu.querySelector('summary');
+      if (!summary) return;
+      const rect = summary.getBoundingClientRect();
+      const width = panel.offsetWidth || 180;
+      const left = nested
+        ? (rect.right + width < window.innerWidth ? rect.right + 2 : Math.max(8, rect.left - width - 2))
+        : Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      panel.style.left = `${left}px`;
+      panel.style.top = `${nested ? rect.top : rect.bottom + 3}px`;
+    });
   }
 
   private createPlot(preset: PlotPreset, label: string): void {
     const active = this.store.getActiveSheet();
     if (!active) { this.onStatusHint(`${label}: Open a workbook and select columns first.`); return; }
-    if (preset === 'multi-y' && this.store.getSelectedColumnIds().filter((id) => active.sheet.columns.some((col) => col.id === id && col.role !== 'X')).length < 2) {
+    if (preset === 'multi-y' && this.store.getSelectedColumnIds().filter((id) => active.sheet.columns.some((col) => col.id === id && col.role === 'Y')).length < 2) {
       window.alert('Select an X column and at least two Y columns for Multiple Y.'); return;
     }
     try {
@@ -256,73 +269,6 @@ export class MenuBar {
     this.graphExportDialog.close(); window.print(); document.title = oldTitle;
   }
 
-  private showCorrelation(): void {
-    const active = this.store.getActiveSheet();
-    const ids = this.store.getSelectedColumnIds();
-    if (!active || ids.length < 2) { window.alert('Select two worksheet columns to calculate correlation.'); return; }
-    const first = active.sheet.columns.find((col) => col.id === ids[0]);
-    const second = active.sheet.columns.find((col) => col.id === ids[1]);
-    if (!first || !second) return;
-    const value = this.dataStore.getCorrelation(
-      makeColumnDataKey(active.book.id, active.sheet.id, first.id),
-      makeColumnDataKey(active.book.id, active.sheet.id, second.id)
-    );
-    window.alert(Number.isFinite(value) ? `Pearson correlation (r)\n${first.shortName} vs ${second.shortName}: ${value.toFixed(6)}` : 'Correlation needs at least two paired numeric values with nonzero variance.');
-  }
-
-  private showInferentialStats(): void {
-    const active = this.store.getActiveSheet();
-    if (!active) { window.alert('Select worksheet columns to run a statistical test.'); return; }
-    const columns = active.sheet.columns.filter((column) => this.store.getSelectedColumnIds().includes(column.id));
-    if (columns.length < 2) { window.alert('Select at least two numeric columns. Two columns run Welch’s t-test; three or more run one-way ANOVA.'); return; }
-    const groups = columns.map((column) => this.dataStore.getColumn(makeColumnDataKey(active.book.id, active.sheet.id, column.id)) ?? new Float64Array());
-    try {
-      if (groups.length === 2) {
-        const result = welchTTest(groups[0], groups[1]);
-        window.alert(`Welch two-sample t-test\n${columns[0].shortName} vs ${columns[1].shortName}\nt = ${result.t.toPrecision(6)}\ndf = ${result.degreesFreedom.toPrecision(5)}\ntwo-sided p = ${result.pTwoSided.toPrecision(6)}\nN = ${result.n1}, ${result.n2}`);
-      } else {
-        const result = oneWayAnova(groups);
-        window.alert(`One-way ANOVA\nGroups = ${result.groups}, observations = ${result.observations}\nF(${result.dfBetween}, ${result.dfWithin}) = ${result.f.toPrecision(6)}\np = ${result.p.toPrecision(6)}`);
-      }
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Statistical test failed.'); }
-  }
-
-  private showNormality(): void {
-    const active = this.store.getActiveSheet(); const selectedId = this.store.getSelectedColumnIds()[0];
-    const column = active?.sheet.columns.find((item) => item.id === selectedId);
-    if (!active || !column) { window.alert('Select one numeric worksheet column first.'); return; }
-    const values = this.dataStore.getColumn(makeColumnDataKey(active.book.id, active.sheet.id, column.id));
-    if (!values) { window.alert('Selected column data is unavailable.'); return; }
-    try {
-      const result = jarqueBeraTest(values);
-      window.alert(`Jarque–Bera normality test (approximate)\n${column.shortName}: JB = ${result.statistic.toPrecision(6)}\np = ${result.p.toPrecision(6)}\nN = ${result.n}\nSkewness = ${result.skewness.toPrecision(5)}\nExcess kurtosis = ${result.excessKurtosis.toPrecision(5)}\nThis is not the Shapiro–Wilk test.`);
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Normality test failed.'); }
-  }
-
-  private createQQPlot(): void {
-    const active = this.store.getActiveSheet(); const selectedId = this.store.getSelectedColumnIds()[0];
-    const source = active?.sheet.columns.find((item) => item.id === selectedId);
-    if (!active || !source) { window.alert('Select one numeric worksheet column to create a Q-Q plot.'); return; }
-    const raw = this.dataStore.getColumn(makeColumnDataKey(active.book.id, active.sheet.id, source.id));
-    const observed = raw ? Array.from(raw).filter(Number.isFinite).sort((a, b) => a - b) : [];
-    if (observed.length < 3) { window.alert('A Q-Q plot needs at least three finite values.'); return; }
-    const rows = observed.map((value, index) => `${normalQuantile((index + 0.5) / observed.length)},${value}`).join('\n');
-    try {
-      importCsvToNewWorkbook({ csvText: rows, fileName: `QQ_${source.shortName}.csv`, dataStore: this.dataStore, store: this.store });
-      const target = this.store.getActiveSheet();
-      if (!target || target.sheet.columns.length < 2) throw new Error('Could not create Q-Q plot data sheet.');
-      target.sheet.rowCount = observed.length;
-      const [xCol, yCol] = target.sheet.columns;
-      this.store.dispatch({ type: 'SET_COLUMN_META', bookId: target.book.id, sheetId: target.sheet.id, colId: xCol.id, patch: { longName: 'Theoretical Normal Quantile' } });
-      this.store.dispatch({ type: 'SET_COLUMN_META', bookId: target.book.id, sheetId: target.sheet.id, colId: yCol.id, patch: { longName: `Observed ${source.longName || source.shortName}` } });
-      this.store.setSelectedColumns([xCol.id, yCol.id]);
-      const graph = createGraphFromSelection({ preset: 'scatter', graphName: `QQ_${source.shortName}`, bookId: target.book.id, sheet: target.sheet, selectedColIds: [xCol.id, yCol.id], dataStore: this.dataStore });
-      graph.layers[0].xAxis.label = 'Theoretical Normal Quantile';
-      graph.layers[0].yAxis.label = `Observed ${source.longName || source.shortName}`;
-      this.store.dispatch({ type: 'CREATE_GRAPH', graph });
-    } catch (error) { window.alert(error instanceof Error ? error.message : 'Could not create the Q-Q plot.'); }
-  }
-
   public openSearch(): void {
     if (!this.searchDialog.open) this.searchDialog.showModal();
     this.searchInput.value = ''; this.renderSearchResults(); this.searchInput.focus();
@@ -332,20 +278,15 @@ export class MenuBar {
     const query = this.searchInput.value.trim().toLowerCase();
     this.searchResults.replaceChildren();
     const entries: { label: string; action: () => void }[] = [
-      { label: 'New workbook', action: () => this.store.dispatch({ type: 'ADD_BOOK' }) },
+      { label: 'Add project', action: () => this.onNewProject() },
+      { label: 'Open project', action: () => this.projectInput.click() },
+      { label: 'Export project', action: () => this.handleSaveProject() },
       { label: 'Linear fit', action: () => this.onOpenAnalysis('linear') },
-      { label: 'Nonlinear fit', action: () => this.onOpenAnalysis('nonlinear') },
-      { label: 'Compare fit models (AICc)', action: () => this.onOpenAnalysis('model-compare') },
-      { label: 'Integrate and signal analysis', action: () => this.onOpenAnalysis('calculus') },
-      { label: 'Savitzky-Golay smoothing', action: () => this.onOpenAnalysis('smooth-sg') },
-      { label: 'Moving-average smoothing', action: () => this.onOpenAnalysis('smooth-ma') },
-      { label: 'FFT low-pass smoothing', action: () => this.onOpenAnalysis('fft-lowpass') },
-      { label: 'First derivative dy/dx', action: () => this.onOpenAnalysis('derivative-1') },
-      { label: 'Second derivative d2y/dx2', action: () => this.onOpenAnalysis('derivative-2') },
-      { label: 'Correlation', action: () => this.showCorrelation() },
-      { label: 't-Test / ANOVA', action: () => this.showInferentialStats() },
-      { label: 'Normality (Jarque-Bera)', action: () => this.showNormality() },
-      { label: 'Q-Q Plot', action: () => this.createQQPlot() },
+      { label: 'Quadratic fitting', action: () => this.onOpenAnalysis('poly2') },
+      { label: 'Cubic fitting', action: () => this.onOpenAnalysis('poly3') },
+      { label: 'Custom polynomial fitting', action: () => this.onOpenAnalysis('poly-custom') },
+      { label: 'Curve fitting', action: () => this.onOpenAnalysis('gaussian') },
+      { label: 'Custom curve function', action: () => this.onOpenAnalysis('custom-function') },
       { label: 'Settings', action: () => this.workspace.openUtility('settings', {}) },
       { label: 'Help', action: () => this.workspace.openUtility('help', {}) },
       { label: 'Profile', action: () => this.workspace.openUtility('profile', {}) },
@@ -372,25 +313,6 @@ export class MenuBar {
     return btn;
   }
 
-  private async handleCsvUpload(): Promise<void> {
-    const file = this.csvInput.files?.[0];
-    if (!file) return;
-
-    try {
-      const csvText = await file.text();
-      importCsvToNewWorkbook({
-        csvText,
-        fileName: file.name,
-        dataStore: this.dataStore,
-        store: this.store,
-      });
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Failed to import CSV.');
-    } finally {
-      this.csvInput.value = '';
-    }
-  }
-
   private handleSaveProject(): void {
     const json = serializeProjectToJson(this.store);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
@@ -398,7 +320,10 @@ export class MenuBar {
 
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'webplot-project.wp.json';
+    const active = this.workspace.getTabs().find((tab) => tab.kind === 'project' && tab.projectId === this.workspace.getActiveProjectId());
+    const baseName = active?.title ?? 'WebPlot Project';
+    const fileName = baseName.trim().replace(/[\\/:*?"<>|]/g, '_') || 'WebPlot Project';
+    a.download = `${fileName}.wp.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

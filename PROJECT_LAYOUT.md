@@ -59,7 +59,6 @@ src/
     ├── LayerSwitcher.ts
     ├── LeftToolbar.ts
     ├── MenuBar.ts
-    ├── PlotBar.ts
     ├── PropertyInspector.ts
     ├── StatusBar.ts
     ├── TabBar.ts
@@ -81,7 +80,7 @@ src/
 - **`src/core/coordinates.ts`** defines graph pages, layers, axes, series, annotations, display-list primitives, and coordinate conversion helpers.
 - **`src/core/ProjectStore.ts`** owns the active project’s books, sheets, graphs, selection, range, commands, and undo/redo history.
 - **`src/core/WorkspaceStore.ts`** owns the project and utility tab strip plus layout preferences. It stays separate from project data and project undo history.
-- **`src/core/PlotFactory.ts`** builds graph pages and layers from selected worksheet columns and plot presets.
+- **`src/core/PlotFactory.ts`** builds graph pages and layers from selected worksheet columns, including multiple-Y and box-plot presets.
 
 ### Data and persistence
 
@@ -93,23 +92,22 @@ src/
 
 ### Plotting and rendering
 
-- **`compileScene.ts`** converts a graph page and its data into display-list primitives, including axes, series, annotations, contour lines, and surface cells.
+- **`compileScene.ts`** converts a graph page and its data into display-list primitives, including axes, series, box plots, annotations, and surface cells.
 - **`Canvas2DRenderer.ts`** paints the display list on the graph canvas.
 - **`LatexTextRenderer.ts`** renders ordinary and KaTeX text used in graph labels and annotations.
-- **`SvgExporter.ts`** and **`PngExporter.ts`** export the compiled graph as SVG and PNG.
+- **`PngExporter.ts`** exports the compiled graph as a high-resolution PNG. `SvgExporter.ts` remains an internal renderer utility and is not exposed in the workbar.
 - **`StyleResolver.ts`** resolves default styles and per-layer or per-series overrides.
 
 ### Interaction and UI
 
 - **`PointerController.ts`** handles graph pointer and keyboard interactions, including selection, zoom, pan, range selection, point highlighting, annotation editing, and surface rotation.
-- **`MenuBar.ts`** provides project, workbook, analysis, statistics, and command-search actions.
-- **`PlotBar.ts`** provides plot presets, graph actions, and split-view controls.
+- **`MenuBar.ts`** provides the File, Plot, and Fitting workbar, project and graph export menus, and command search.
 - **`TabBar.ts`** switches between the active project’s workbook and graph documents.
-- **`WorkbookGrid.ts`** displays and edits worksheet values, metadata, formulas, and column roles.
-- **`LeftToolbar.ts`** selects graph interaction tools.
+- **`WorkbookGrid.ts`** displays and edits worksheet values, metadata, formulas, and column roles. It handles rectangular paste, pointer cell ranges, select-all, and keyboard navigation.
+- **`LeftToolbar.ts`** shows workbook actions when a book is active and graph interaction tools when a graph is active. Workbook actions include new book, add column or rows, add sheet, import, and clear sheet.
 - **`LayerSwitcher.ts`** changes the active graph layer.
 - **`PropertyInspector.ts`** exposes Properties, Analysis, and Data Layers panels for the active workbook or graph selection.
-- **`AnalysisDialog.ts`** is the UI entry point for fit, model-comparison, signal-transform, and calculus analysis actions.
+- **`AnalysisDialog.ts`** is the UI entry point for polynomial and curve fitting, custom expressions, signal transforms, and calculus analysis. Nonlinear models accept user starting values and fixed parameters.
 - **`UtilityWorkspace.ts`** renders the Settings, Help, and Profile utility tabs.
 - **`StatusBar.ts`** displays interaction guidance and graph status information.
 
@@ -127,7 +125,7 @@ src/
 
 | Change | Start here |
 | --- | --- |
-| Add or adjust a plot preset | `src/core/PlotFactory.ts`, `src/core/types.ts`, and `src/ui/PlotBar.ts` |
+| Add or adjust a plot preset | `src/core/PlotFactory.ts`, `src/core/types.ts`, `src/ui/MenuBar.ts`, and `src/engines/plotting/compileScene.ts` |
 | Change graph rendering or add a graph primitive | `src/engines/plotting/compileScene.ts`, `src/core/coordinates.ts`, and `src/engines/canvas/Canvas2DRenderer.ts` |
 | Add an analysis method and expose it in the UI | `src/engines/analysis/`, `src/ui/AnalysisDialog.ts`, and `src/ui/MenuBar.ts` |
 | Change workbook editing or column roles | `src/ui/WorkbookGrid.ts`, `src/core/types.ts`, and `src/core/ProjectStore.ts` |

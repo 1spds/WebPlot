@@ -60,7 +60,7 @@ function bootstrap(): void {
   let projectChangedBeforePersistenceRestore = false;
   let persistenceRestoreComplete = false;
 
-  // 2. Top Chrome Containers (MenuBar -> PlotBar -> Document TabBar)
+  // 2. Top Chrome Containers (workbar -> document tabs)
   const menuHost = document.createElement('div');
   const tabBarHost = document.createElement('div');
 
@@ -109,6 +109,17 @@ function bootstrap(): void {
   let lastDisplayList: DisplayList | null = null;
   let splitViewActive = false;
   let statusBar!: StatusBar;
+  let tabBar!: TabBar;
+
+  function fitGraphPageToWorkspace(): void {
+    const graph = store.getActiveGraph();
+    if (!graph || graphViewHost.clientWidth <= 0 || graphViewHost.clientHeight <= 0) return;
+    const availableWidth = Math.max(1, graphViewHost.clientWidth - 28);
+    const availableHeight = Math.max(1, graphViewHost.clientHeight - 28);
+    const scale = Math.min(availableWidth / graph.width, availableHeight / graph.height);
+    canvas.style.width = `${Math.floor(graph.width * scale)}px`;
+    canvas.style.height = `${Math.floor(graph.height * scale)}px`;
+  }
 
   function renderGraphCanvas(): void {
     const graph = store.getActiveGraph();
@@ -128,6 +139,7 @@ function bootstrap(): void {
       activeRange
     );
     renderer.render(lastDisplayList);
+    fitGraphPageToWorkspace();
   }
 
   function syncActiveView(): void {
@@ -245,10 +257,16 @@ function bootstrap(): void {
     persistenceRestoreComplete = true;
   }).catch(() => { persistenceRestoreComplete = true; });
 
-  new TabBar({
+  tabBar = new TabBar({
     container: tabBarHost,
     store,
     onActivateProject: () => workspace.focusProject(),
+    getSplitViewActive: () => splitViewActive,
+    onToggleSplitView: () => {
+      splitViewActive = !splitViewActive;
+      syncActiveView();
+      tabBar.render();
+    },
   });
 
   new LeftToolbar({

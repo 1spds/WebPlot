@@ -150,6 +150,7 @@ export class ProjectStore {
   }
 
   private pushUndoState(): void {
+    if (this.transactionStart) return;
     this.undoStack.push(this.captureHistoryEntry());
     if (this.undoStack.length > 50) {
       this.undoStack.shift();
@@ -218,6 +219,17 @@ export class ProjectStore {
       activeSheetId: book.activeSheetId || book.sheets[0]?.id || '',
     }));
     this.graphs = cloneJson(snapshot.graphs);
+    // Expand the original default plot rectangle in older saved projects so the
+    // plot uses more of the graph page. Custom layer layouts are left intact.
+    for (const graph of this.graphs) {
+      if (graph.width !== 900 || graph.height !== 580) continue;
+      for (const layer of graph.layers) {
+        const { x, y, width, height } = layer.rect;
+        const wasDefaultRect = (x === 110 && y === 55 && width === 690 && height === 430)
+          || (x === 95 && y === 50 && width === 740 && height === 445);
+        if (wasDefaultRect) layer.rect = { x: 64, y: 38, width: 802, height: 477 };
+      }
+    }
 
     for (const [key, arr] of Object.entries(snapshot.columns)) {
       const f64 = Float64Array.from(arr, (v) =>

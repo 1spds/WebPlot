@@ -121,7 +121,10 @@ export function createGraphFromSelection(options: {
     series.name = z.longName.trim() || z.shortName;
     return graph;
   }
-  const pairs = pairSelectedColumns(sheet, selectedColIds);
+  let pairs = pairSelectedColumns(sheet, selectedColIds);
+  if (preset === 'multi-y' || preset === 'box') {
+    pairs = pairs.filter((pair) => pair.yCol.role === 'Y');
+  }
   if (preset === 'multi-y' && pairs.length < 2) throw new Error('Multiple Y requires at least two selected Y columns and an X column.');
   if (preset === 'box' && pairs.length < 1) throw new Error('Box Plot requires at least one selected Y column.');
 
@@ -346,7 +349,7 @@ export function createGraphFromSelection(options: {
   const singleLayer: GraphLayer = {
     id: 'layer-1',
     name: 'Layer 1',
-    rect: { x: 95, y: 50, width: 740, height: 445 },
+    rect: { x: 64, y: 38, width: 802, height: 477 },
     xAxis: {
       scale: 'linear',
       min: 0,

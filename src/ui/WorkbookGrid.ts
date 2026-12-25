@@ -21,6 +21,9 @@ export class WorkbookGrid {
   private dataStore: DataStore;
   private lastClickedColId: string | null = null;
   private getBookId?: () => string | undefined;
+  private cellSelection: { anchorRow: number; anchorCol: number; focusRow: number; focusCol: number } | null = null;
+  private selectingCells = false;
+  private currentSelectionSheetId = '';
 
   constructor(options: {
     container: HTMLElement;
@@ -32,6 +35,10 @@ export class WorkbookGrid {
     this.store = options.store;
     this.dataStore = options.dataStore;
     this.getBookId = options.getBookId;
+
+    this.container.ownerDocument.defaultView?.addEventListener('pointerup', () => { this.selectingCells = false; });
+    this.container.ownerDocument.defaultView?.addEventListener('pointercancel', () => { this.selectingCells = false; });
+    this.container.addEventListener('paste', (event) => this.handlePaste(event));
 
     this.render();
 
@@ -72,12 +79,16 @@ export class WorkbookGrid {
     }
 
     const { book, sheet } = activeSheet;
+    if (sheet.id !== this.currentSelectionSheetId) {
+      this.currentSelectionSheetId = sheet.id;
+      this.cellSelection = null;
+    }
     const selectedCols = new Set(this.store.getSelectedColumnIds());
 
     this.container.innerHTML = '';
     this.container.className = 'workbook-shell';
 
-    // 1. Top Workbook Action Strip
+    // 1. Sheet identity strip. Workbook actions live in the contextual left dock.
     const actionBar = document.createElement('div');
     actionBar.className = 'workbook-toolbar';
 
@@ -85,66 +96,7 @@ export class WorkbookGrid {
     titleSpan.className = 'workbook-title';
     titleSpan.textContent = `${book.name} — ${sheet.name} (${sheet.rowCount} rows × ${sheet.columns.length} cols)`;
 
-    const addColBtn = document.createElement('button');
-    addColBtn.type = 'button';
-    addColBtn.className = 'wb-btn';
-    addColBtn.textContent = '+ Add Column';
-    const addColRole = document.createElement('select');
-    addColRole.className = 'wb-role-select'; addColRole.title = 'Role for the new column';
-    for (const role of ROLE_CYCLE) { const option = document.createElement('option'); option.value = role; option.textContent = role === 'YErr' ? 'yEr±' : role === 'XErr' ? 'xEr±' : role; option.selected = role === 'Y'; addColRole.append(option); }
-    addColBtn.addEventListener('click', () => {
-      this.store.dispatch({
-        type: 'ADD_COLUMN',
-        bookId: book.id,
-        sheetId: sheet.id,
-        role: addColRole.value as ColumnRole,
-      });
-    });
-
-    const fillXBtn = document.createElement('button');
-    fillXBtn.type = 'button';
-    fillXBtn.className = 'wb-btn';
-    fillXBtn.textContent = 'Fill Row # in Selected';
-    fillXBtn.title = 'Fill primary selected column with 1, 2, 3, ...';
-    fillXBtn.addEventListener('click', () => {
-      const targetColId =
-        this.store.getSelectedColumnIds()[0] ?? sheet.columns[0]?.id;
-      if (!targetColId) return;
-      this.store.dispatch({
-        type: 'FILL_ROW_NUMBERS',
-        bookId: book.id,
-        sheetId: sheet.id,
-        colId: targetColId,
-        start: 1,
-        step: 1,
-      });
-    });
-
-    const addRowBtn = document.createElement('button');
-    addRowBtn.type = 'button';
-    addRowBtn.className = 'wb-btn';
-    addRowBtn.textContent = '+ Add Row';
-    addRowBtn.title = 'Append one empty row';
-    addRowBtn.addEventListener('click', () => {
-      this.store.dispatch({
-        type: 'ADD_ROWS',
-        bookId: book.id,
-        sheetId: sheet.id,
-        count: 1,
-      });
-    });
-
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'wb-btn';
-    clearBtn.textContent = 'Clear Sheet';
-    clearBtn.title = 'Clear numeric and text cell values; this can be undone';
-    clearBtn.addEventListener('click', () => {
-      if (!window.confirm(`Clear all values in ${sheet.name}? This can be undone.`)) return;
-      this.store.dispatch({ type: 'CLEAR_SHEET', bookId: book.id, sheetId: sheet.id });
-    });
-
-    actionBar.append(titleSpan, addColRole, addColBtn, fillXBtn, addRowBtn, clearBtn);
+    actionBar.append(titleSpan);
     this.container.appendChild(actionBar);
 
     // 2. Scrollable OriginPro Spreadsheet Grid
@@ -301,6 +253,8 @@ export class WorkbookGrid {
         const td = document.createElement('td');
         td.className = 'grid-data-cell';
         td.dataset.colId = col.id;
+        td.dataset.row = String(r);
+        td.dataset.colIndex = String(cIdx);
         if (selectedCols.has(col.id)) {
           td.classList.add('col-selected');
         }
@@ -312,6 +266,8 @@ export class WorkbookGrid {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'grid-cell-input num-input';
+        input.dataset.row = String(r);
+        input.dataset.colIndex = String(cIdx);
         if (textOverride !== undefined) {
           input.classList.add('text-label-cell');
           input.value = textOverride;
@@ -363,9 +319,42 @@ export class WorkbookGrid {
         });
 
         input.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            input.blur();
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+            e.preventDefault();
+            this.cellSelection = { anchorRow: 0, anchorCol: 0, focusRow: sheet.rowCount - 1, focusCol: sheet.columns.length - 1 };
+            this.paintCellSelection();
+            return;
           }
+          const moves: Record<string, [number, number]> = {
+            Enter: [1, 0], ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+          };
+          const movement = moves[e.key];
+          if (movement) {
+            e.preventDefault();
+            let nextRow = r + movement[0];
+            let appendedRow = false;
+            if (e.key === 'Enter' && nextRow >= sheet.rowCount) {
+              this.store.dispatch({ type: 'ADD_ROWS', bookId: book.id, sheetId: sheet.id, count: 1 });
+              appendedRow = true;
+            } else {
+              nextRow = Math.max(0, Math.min(sheet.rowCount - 1, nextRow));
+            }
+            input.blur();
+            const nextCol = Math.max(0, Math.min(sheet.columns.length - 1, cIdx + movement[1]));
+            requestAnimationFrame(() => { if (appendedRow) this.render(); this.focusCell(nextRow, nextCol); });
+          }
+        });
+
+        input.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          this.selectingCells = true;
+          this.cellSelection = { anchorRow: r, anchorCol: cIdx, focusRow: r, focusCol: cIdx };
+          this.paintCellSelection();
+        });
+        input.addEventListener('pointerenter', (event) => {
+          if (!this.selectingCells || (event.buttons & 1) === 0) return;
+          this.cellSelection = { ...(this.cellSelection ?? { anchorRow: r, anchorCol: cIdx, focusRow: r, focusCol: cIdx }), focusRow: r, focusCol: cIdx };
+          this.paintCellSelection();
         });
 
         td.appendChild(input);
@@ -431,20 +420,63 @@ export class WorkbookGrid {
       sheetBar.appendChild(sTab);
     }
 
-    const addSheetBtn = document.createElement('button');
-    addSheetBtn.type = 'button';
-    addSheetBtn.className = 'sheet-add-btn';
-    addSheetBtn.textContent = '+';
-    addSheetBtn.title = 'Add new worksheet to this workbook';
-    addSheetBtn.addEventListener('click', () => {
-      this.store.dispatch({
-        type: 'ADD_SHEET',
-        bookId: book.id,
-      });
-    });
-
-    sheetBar.appendChild(addSheetBtn);
     this.container.appendChild(sheetBar);
+    this.paintCellSelection();
+  }
+
+  private focusCell(row: number, col: number): void {
+    const target = this.container.querySelector<HTMLInputElement>(`.num-input[data-row="${row}"][data-col-index="${col}"]`);
+    target?.focus();
+    target?.select();
+  }
+
+  private paintCellSelection(): void {
+    const selection = this.cellSelection;
+    this.container.querySelectorAll<HTMLElement>('.grid-data-cell').forEach((cell) => {
+      const row = Number(cell.dataset.row);
+      const col = Number(cell.dataset.colIndex);
+      const selected = selection && row >= Math.min(selection.anchorRow, selection.focusRow) && row <= Math.max(selection.anchorRow, selection.focusRow) && col >= Math.min(selection.anchorCol, selection.focusCol) && col <= Math.max(selection.anchorCol, selection.focusCol);
+      cell.classList.toggle('cell-selected', Boolean(selected));
+    });
+  }
+
+  private handlePaste(event: ClipboardEvent): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || !target.classList.contains('num-input')) return;
+    const text = event.clipboardData?.getData('text/plain');
+    if (!text) return;
+    event.preventDefault();
+    const startRow = Number(target.dataset.row ?? 0);
+    const startCol = Number(target.dataset.colIndex ?? 0);
+    const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((line) => line.split('\t'));
+    if (!rows.length) return;
+    const active = this.getBookId ? this.store.getBookSheet(this.getBookId() ?? '') : this.store.getActiveSheet();
+    if (!active) return;
+    const { book, sheet } = active;
+    const neededRows = startRow + rows.length - sheet.rowCount;
+    this.store.beginTransaction();
+    try {
+      if (neededRows > 0) this.store.dispatch({ type: 'ADD_ROWS', bookId: book.id, sheetId: sheet.id, count: neededRows });
+      for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
+        for (let colOffset = 0; colOffset < rows[rowOffset].length; colOffset++) {
+          const col = sheet.columns[startCol + colOffset];
+          if (!col) continue;
+          const value = rows[rowOffset][colOffset].trim();
+          const number = value === '' ? NaN : Number(value);
+          this.store.dispatch({
+            type: 'SET_CELL', bookId: book.id, sheetId: sheet.id, colId: col.id,
+            rowIndex: startRow + rowOffset,
+            value: Number.isFinite(number) ? number : NaN,
+            ...(value !== '' && !Number.isFinite(number) ? { textValue: value } : {}),
+          });
+        }
+      }
+    } finally {
+      this.store.commitTransaction();
+    }
+    this.cellSelection = { anchorRow: startRow, anchorCol: startCol, focusRow: startRow + rows.length - 1, focusCol: Math.min(sheet.columns.length - 1, startCol + Math.max(...rows.map((row) => row.length)) - 1) };
+    this.render();
+    this.focusCell(startRow, startCol);
   }
 
   private syncColumnSelectionClasses(): void {

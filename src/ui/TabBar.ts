@@ -4,11 +4,15 @@ export class TabBar {
   private container: HTMLElement;
   private store: ProjectStore;
   private onActivateProject: () => void;
+  private onToggleSplitView: () => void;
+  private getSplitViewActive: () => boolean;
 
-  constructor(options: { container: HTMLElement; store: ProjectStore; onActivateProject?: () => void }) {
+  constructor(options: { container: HTMLElement; store: ProjectStore; onActivateProject?: () => void; onToggleSplitView?: () => void; getSplitViewActive?: () => boolean }) {
     this.container = options.container;
     this.store = options.store;
     this.onActivateProject = options.onActivateProject ?? (() => undefined);
+    this.onToggleSplitView = options.onToggleSplitView ?? (() => undefined);
+    this.getSplitViewActive = options.getSplitViewActive ?? (() => false);
 
     this.render();
     this.store.subscribe((reason) => {
@@ -18,7 +22,7 @@ export class TabBar {
     });
   }
 
-  private render(): void {
+  public render(): void {
     const tabs = this.store.getTabs();
     const activeTabId = this.store.getActiveTabId();
 
@@ -72,14 +76,15 @@ export class TabBar {
       this.container.appendChild(tabEl);
     }
 
-    const addBookBtn = document.createElement('button');
-    addBookBtn.type = 'button';
-    addBookBtn.className = 'tab-add-btn';
-    addBookBtn.textContent = '+';
-    addBookBtn.title = 'Create a new Workbook';
-    addBookBtn.addEventListener('click', () => {
-      this.store.dispatch({ type: 'ADD_BOOK' });
-    });
-    this.container.appendChild(addBookBtn);
+    const active = this.store.getActiveTab();
+    if (active?.kind === 'graph') {
+      const splitButton = document.createElement('button');
+      splitButton.type = 'button';
+      splitButton.className = 'tab-view-btn';
+      splitButton.textContent = this.getSplitViewActive() ? 'Graph + Book' : 'Split View';
+      splitButton.title = 'Toggle a workbook pane beside this graph';
+      splitButton.addEventListener('click', () => this.onToggleSplitView());
+      this.container.appendChild(splitButton);
+    }
   }
 }

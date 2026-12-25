@@ -73,7 +73,7 @@ export function createInitialDemoProject(dataStore: DataStore): ProjectStore {
       {
         id: 'layer-1',
         name: 'Layer 1',
-        rect: { x: 110, y: 55, width: 690, height: 430 },
+        rect: { x: 64, y: 38, width: 802, height: 477 },
         xAxis: {
           min: 0,
           max: 11.5,

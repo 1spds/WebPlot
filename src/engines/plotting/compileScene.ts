@@ -288,7 +288,7 @@ function compileBoxPlot(series: SeriesNode, seriesIndex: number, layer: GraphLay
   const x = layer.rect.x + forwardScale(category, layer.xAxis) * layer.rect.width;
   const half = Math.max(6, Math.min(26, layer.rect.width / (Math.max(1, series.boxCount ?? 1) + 1) * 0.28));
   const y = (value: number): number => layer.rect.y + (1 - forwardScale(value, layer.yAxis)) * layer.rect.height;
-  const emitLine = (x1: number, y1: number, x2: number, y2: number): void => out.push({ kind: 'line', nodeId: series.id, layerId: layer.id, role: 'data', x1, y1, x2, y2, stroke: style.strokeColor, strokeWidth: Math.max(1, style.strokeWidth), clipToLayer: true });
+  const emitLine = (x1: number, y1: number, x2: number, y2: number): void => { out.push({ kind: 'line', nodeId: series.id, layerId: layer.id, role: 'data', x1, y1, x2, y2, stroke: style.strokeColor, strokeWidth: Math.max(1, style.strokeWidth), clipToLayer: true }); };
   out.push({ kind: 'polygon', nodeId: series.id, layerId: layer.id, role: 'data', points: Float64Array.from([x-half,y(q3),x+half,y(q3),x+half,y(q1),x-half,y(q1)]), fill: style.markerFill || style.strokeColor, stroke: style.strokeColor, strokeWidth: Math.max(1, style.strokeWidth), clipToLayer: true });
   emitLine(x, y(high), x, y(q3)); emitLine(x, y(q1), x, y(low));
   emitLine(x-half*0.55, y(high), x+half*0.55, y(high)); emitLine(x-half*0.55, y(low), x+half*0.55, y(low));

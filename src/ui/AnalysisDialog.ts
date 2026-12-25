@@ -6,11 +6,14 @@ import {
 } from '../core/types';
 import { DataStore } from '../engines/data/DataStore';
 import { differentiateSignal, smoothFftLowPass, smoothMovingAverage, smoothSavitzkyGolay } from '../engines/analysis/SignalCalculus';
+import { compileCustomFunction } from '../engines/analysis/CustomFunctionEvaluator';
 
 export type AnalysisModelKind =
   | 'linear'
   | 'poly2'
   | 'poly3'
+  | 'poly-custom'
+  | 'custom-function'
   | 'exp-decay'
   | 'gaussian'
   | 'lorentzian'
@@ -22,8 +25,7 @@ export type AnalysisModelKind =
   | 'smooth-ma'
   | 'fft-lowpass'
   | 'derivative-1'
-  | 'derivative-2'
-  | 'model-compare';
+  | 'derivative-2';
 
 export type AnalysisMode =
   | AnalysisModelKind
@@ -198,6 +200,13 @@ export class AnalysisDialog {
   private modelSelect: HTMLSelectElement;
   private rangeCheckbox: HTMLInputElement;
   private previewPre: HTMLPreElement;
+  private polynomialDegree: HTMLInputElement;
+  private polynomialDegreeField: HTMLDivElement;
+  private customExpression: HTMLInputElement;
+  private customExpressionField: HTMLDivElement;
+  private parameterControls: HTMLDivElement;
+  private parameterRows: Array<{ name: string; input: HTMLInputElement; fixed: HTMLInputElement }> = [];
+  private fitControlKey = '';
   private applyButton!: HTMLButtonElement;
   private sources: DataSourceOption[] = [];
   private currentResult: FitComputation | null = null;
@@ -235,12 +244,13 @@ export class AnalysisDialog {
       <option value="linear">Linear Fit: y = a + b·x</option>
       <option value="poly2">Polynomial Fit (Order 2): y = c₀ + c₁x + c₂x²</option>
       <option value="poly3">Polynomial Fit (Order 3): y = c₀ + c₁x + c₂x² + c₃x³</option>
+      <option value="poly-custom">Enter Polynomial Order…</option>
       <option value="exp-decay">Exponential Decay: y = y₀ + A·exp(-x/τ)</option>
       <option value="gaussian">Gaussian Peak: y = y₀ + A·exp(-(x-x_c)² / 2w²)</option>
       <option value="lorentzian">Lorentzian Peak: y = y₀ + A / (1 + ((x-x_c)/γ)²)</option>
       <option value="boltzmann">Boltzmann Sigmoid</option>
       <option value="damped-sine">Damped Sine: y = y₀ + A·exp(-x/τ)·sin(ωx + φ)</option>
-      <option value="model-compare">Model Comparison (AICc)</option>
+      <option value="custom-function">Enter Custom Function…</option>
       <option value="stats">Descriptive Statistics &amp; Area Integral</option>
       <option value="calculus">Calculus: Numerical Integral ∫y dx &amp; Derivative dy/dx</option>
       <option value="smooth-sg">Savitzky-Golay Smoothing (9 points, order 2)</option>
@@ -249,6 +259,14 @@ export class AnalysisDialog {
       <option value="derivative-1">First Derivative dy/dx</option>
       <option value="derivative-2">Second Derivative d²y/dx²</option>
     `;
+
+    this.polynomialDegree = document.createElement('input');
+    this.polynomialDegree.type = 'number'; this.polynomialDegree.min = '1'; this.polynomialDegree.max = '12'; this.polynomialDegree.step = '1'; this.polynomialDegree.value = '4';
+    this.polynomialDegreeField = this.makeField('Polynomial degree (1–12)', this.polynomialDegree);
+    this.customExpression = document.createElement('input');
+    this.customExpression.type = 'text'; this.customExpression.className = 'ow-input'; this.customExpression.value = 'a * exp(-x / tau) + c'; this.customExpression.placeholder = 'y = a * exp(-x / tau) + c';
+    this.customExpressionField = this.makeField('Custom equation y = f(x, parameters)', this.customExpression);
+    this.parameterControls = document.createElement('div'); this.parameterControls.className = 'ow-fit-parameters';
 
     this.rangeCheckbox = document.createElement('input');
     this.rangeCheckbox.type = 'checkbox';
@@ -267,6 +285,9 @@ export class AnalysisDialog {
     body.append(
       this.makeField('Input Data Series / Sheet Columns', this.sourceSelect),
       this.makeField('Analysis / Fit Model', this.modelSelect),
+      this.polynomialDegreeField,
+      this.customExpressionField,
+      this.parameterControls,
       rangeRow,
       this.previewPre
     );
@@ -293,6 +314,8 @@ export class AnalysisDialog {
 
     this.sourceSelect.addEventListener('change', () => this.recomputePreview());
     this.modelSelect.addEventListener('change', () => this.recomputePreview());
+    this.polynomialDegree.addEventListener('input', () => this.recomputePreview());
+    this.customExpression.addEventListener('input', () => this.recomputePreview());
     this.rangeCheckbox.addEventListener('change', () => this.recomputePreview());
   }
 
@@ -311,6 +334,8 @@ export class AnalysisDialog {
       polynomial: 'poly2',
       poly2: 'poly2',
       poly3: 'poly3',
+      'poly-custom': 'poly-custom',
+      'custom-function': 'custom-function',
       nonlinear: 'damped-sine',
       'exp-decay': 'exp-decay',
       gaussian: 'gaussian',
@@ -325,7 +350,6 @@ export class AnalysisDialog {
       'fft-lowpass': 'fft-lowpass',
       'derivative-1': 'derivative-1',
       'derivative-2': 'derivative-2',
-      'model-compare': 'model-compare',
     };
     if (defaultMode) {
       this.modelSelect.value = aliasMap[defaultMode];
@@ -439,6 +463,8 @@ export class AnalysisDialog {
 
   private recomputePreview(): void {
     const data = this.getFilteredXY();
+    const model = this.modelSelect.value as AnalysisModelKind;
+    this.syncFitControls(model, data?.xs ?? [], data?.ys ?? []);
     if (!data || data.xs.length < 2) {
       this.currentResult = null;
       this.applyButton.disabled = true;
@@ -446,10 +472,12 @@ export class AnalysisDialog {
       return;
     }
 
-    const model = this.modelSelect.value as AnalysisModelKind;
     let result: FitComputation;
     try {
       result = this.evaluateModel(model, data.xs, data.ys);
+      result.params = result.params.map((param, index) => this.parameterRows[index]?.fixed.checked
+        ? { ...param, value: `${param.value} (fixed)`, error: undefined }
+        : param);
     } catch (error) {
       this.currentResult = null;
       this.applyButton.disabled = true;
@@ -599,38 +627,13 @@ export class AnalysisDialog {
       };
     }
 
-    if (model === 'model-compare') {
-      const candidates: AnalysisModelKind[] = ['linear', 'poly2', 'poly3', 'exp-decay', 'gaussian', 'lorentzian', 'boltzmann', 'damped-sine'];
-      const comparisons = candidates.flatMap((candidate) => {
-        try {
-          const fit = this.evaluateModel(candidate, xs, ys);
-          if (!fit.evalFn) return [];
-          const residuals = xs.map((x, index) => ys[index] - fit.evalFn!(x));
-          const sse = residuals.reduce((sum, residual) => sum + residual * residual, 0);
-          const k = fit.params.length;
-          if (n <= k + 1) return [];
-          const aicc = n * Math.log(Math.max(Number.EPSILON, sse / n)) + 2 * k + (2 * k * (k + 1)) / (n - k - 1);
-          return [{ fit, aicc, rmse: Math.sqrt(sse / n), rSquared: computeRSquared(ys, xs.map(fit.evalFn)) }];
-        } catch { return []; }
-      }).sort((a, b) => a.aicc - b.aicc);
-      if (!comparisons.length) throw new Error('Model comparison needs more finite points than the candidate model parameter counts.');
-      const best = comparisons[0];
-      return {
-        label: `Model Comparison (best: ${best.fit.label})`,
-        formulaTex: 'AIC_c = n ln(SSE/n) + 2k + 2k(k+1)/(n-k-1)',
-        evalFn: best.fit.evalFn,
-        rSquared: best.rSquared,
-        params: [
-          { name: 'Best Model', value: best.fit.label },
-          { name: 'Best AICc', value: best.aicc.toPrecision(6) },
-          { name: 'Best RMSE', value: best.rmse.toPrecision(6) },
-          ...comparisons.map((item) => ({ name: `${item.fit.label} AICc`, value: item.aicc.toPrecision(6) })),
-        ],
-      };
-    }
-
-    if (model === 'linear' || model === 'poly2' || model === 'poly3') {
-      const deg = model === 'linear' ? 1 : model === 'poly2' ? 2 : 3;
+    if (model === 'linear' || model === 'poly2' || model === 'poly3' || model === 'poly-custom') {
+      const customDegree = Number(this.polynomialDegree.value);
+      if (model === 'poly-custom' && (!Number.isInteger(customDegree) || customDegree < 1 || customDegree > 12)) {
+        throw new Error('Choose a polynomial degree from 1 to 12.');
+      }
+      const deg = model === 'linear' ? 1 : model === 'poly2' ? 2 : model === 'poly3' ? 3 : customDegree;
+      if (n <= deg) throw new Error(`Polynomial degree ${deg} needs at least ${deg + 1} valid data points.`);
       const m = deg + 1;
       const A: number[][] = Array.from({ length: m }, () => new Array(m).fill(0));
       const b: number[] = new Array(m).fill(0);
@@ -664,12 +667,26 @@ export class AnalysisDialog {
       };
     }
 
+    if (model === 'custom-function') {
+      const compiled = compileCustomFunction(this.customExpression.value);
+      if (!compiled.paramNames.length) throw new Error('Add at least one parameter such as a or tau to the custom equation.');
+      const p0 = this.parameterRows.map((row) => Number(row.input.value));
+      if (p0.some((value) => !Number.isFinite(value))) throw new Error('Enter a finite starting value for every custom parameter.');
+      const { params, stdErr } = this.fitNonlinear(xs, ys, p0, compiled.evaluate);
+      const evalFn = (x: number) => compiled.evaluate(x, params);
+      return {
+        label: 'Custom Curve Fit', formulaTex: `y = ${compiled.normalizedExpression}`,
+        rSquared: computeRSquared(ys, xs.map(evalFn)), evalFn,
+        params: compiled.paramNames.map((name, index) => ({ name, value: params[index].toPrecision(6), error: this.parameterRows[index]?.fixed.checked ? undefined : stdErr[index].toPrecision(3) })),
+      };
+    }
+
     if (model === 'exp-decay') {
       const tau0 = Math.max(1e-4, (xMax - xMin) / 3);
       const p0 = [yMin, yMax - yMin, tau0];
       const fn = (x: number, p: number[]) =>
         p[0] + p[1] * Math.exp(-(x - xMin) / Math.max(1e-7, p[2]));
-      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn);
+      const { params, stdErr } = this.fitNonlinear(xs, ys, p0, fn);
       const evalFn = (x: number) => fn(x, params);
       return {
         label: 'Exponential Decay',
@@ -697,7 +714,7 @@ export class AnalysisDialog {
       ];
       const fn = (x: number, p: number[]) =>
         p[0] + p[1] * Math.exp(-((x - p[2]) ** 2) / (2 * Math.max(1e-8, p[3] ** 2)));
-      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn);
+      const { params, stdErr } = this.fitNonlinear(xs, ys, p0, fn);
       const evalFn = (x: number) => fn(x, params);
       const fwhm = Math.abs(params[3]) * 2.35482;
       return {
@@ -719,7 +736,7 @@ export class AnalysisDialog {
       for (let i = 1; i < n; i++) if (ys[i] > ys[peakIdx]) peakIdx = i;
       const p0 = [yMin, ys[peakIdx] - yMin, xs[peakIdx], Math.max(1e-4, (xMax - xMin) / 8)];
       const fn = (x: number, p: number[]) => p[0] + p[1] / (1 + ((x - p[2]) / Math.max(1e-8, Math.abs(p[3]))) ** 2);
-      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn);
+      const { params, stdErr } = this.fitNonlinear(xs, ys, p0, fn);
       const evalFn = (x: number) => fn(x, params);
       return {
         label: 'Lorentzian Peak Fit',
@@ -739,7 +756,7 @@ export class AnalysisDialog {
       const direction = ys[n - 1] >= ys[0] ? -1 : 1;
       const p0 = [yMin, yMax - yMin, 0.5 * (xMin + xMax), direction * Math.max(1e-4, (xMax - xMin) / 10)];
       const fn = (x: number, p: number[]) => p[0] + p[1] / (1 + Math.exp(Math.max(-60, Math.min(60, (x - p[2]) / (Math.sign(p[3] || 1) * Math.max(1e-7, Math.abs(p[3])))))));
-      const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn, 120);
+      const { params, stdErr } = this.fitNonlinear(xs, ys, p0, fn, 120);
       const evalFn = (x: number) => fn(x, params);
       return {
         label: 'Boltzmann Sigmoidal Fit',
@@ -768,7 +785,7 @@ export class AnalysisDialog {
       p[1] *
         Math.exp(-Math.max(0, x - xMin) / Math.max(1e-6, p[2])) *
         Math.sin(p[3] * x + p[4]);
-    const { params, stdErr } = runLevenbergMarquardt(xs, ys, p0, fn, 100);
+    const { params, stdErr } = this.fitNonlinear(xs, ys, p0, fn, 100);
     const evalFn = (x: number) => fn(x, params);
 
     return {
@@ -784,6 +801,80 @@ export class AnalysisDialog {
         { name: 'phi', value: params[4].toPrecision(4), error: stdErr[4].toPrecision(2) },
       ],
     };
+  }
+
+  private syncFitControls(model: AnalysisModelKind, xs: number[], ys: number[]): void {
+    this.polynomialDegreeField.style.display = model === 'poly-custom' ? '' : 'none';
+    this.customExpressionField.style.display = model === 'custom-function' ? '' : 'none';
+    const key = `${model}:${model === 'custom-function' ? this.customExpression.value : ''}`;
+    if (key === this.fitControlKey) return;
+    this.fitControlKey = key;
+    this.parameterRows = [];
+    this.parameterControls.replaceChildren();
+
+    let names: string[] = [];
+    if (model === 'exp-decay') names = ['y0', 'A', 'tau'];
+    else if (model === 'gaussian') names = ['y0', 'A', 'xc', 'w'];
+    else if (model === 'lorentzian') names = ['y0', 'A', 'xc', 'gamma'];
+    else if (model === 'boltzmann') names = ['y0', 'A', 'x0', 'k'];
+    else if (model === 'damped-sine') names = ['y0', 'A', 'tau', 'omega', 'phi'];
+    else if (model === 'custom-function') {
+      try { names = compileCustomFunction(this.customExpression.value).paramNames; }
+      catch { this.parameterControls.textContent = 'Enter a valid expression to configure its parameters.'; return; }
+    }
+    if (!names.length) return;
+
+    const heading = document.createElement('strong'); heading.textContent = 'Starting values and fixed parameters';
+    this.parameterControls.appendChild(heading);
+    const minY = ys.length ? Math.min(...ys) : 0;
+    const maxY = ys.length ? Math.max(...ys) : 1;
+    const xMin = xs.length ? Math.min(...xs) : 0;
+    const xMax = xs.length ? Math.max(...xs) : 1;
+    const span = Math.max(1e-4, xMax - xMin);
+    const guesses: Record<string, number> = {
+      y0: minY, A: maxY - minY, tau: span / 3, xc: xs.length ? xs[ys.indexOf(maxY)] ?? (xMin + xMax) / 2 : 0,
+      w: span / 6, gamma: span / 8, x0: (xMin + xMax) / 2, k: (ys.length > 1 && ys[ys.length - 1] >= ys[0] ? -1 : 1) * span / 10,
+      omega: (2 * Math.PI * 3) / span, phi: 0.2,
+    };
+    for (const name of names) {
+      const row = document.createElement('div'); row.className = 'fit-parameter-row';
+      const valueInput = document.createElement('input'); valueInput.type = 'number'; valueInput.step = 'any'; valueInput.className = 'ow-input'; valueInput.value = String(guesses[name] ?? 1);
+      const fixedInput = document.createElement('input'); fixedInput.type = 'checkbox';
+      const fixedLabel = document.createElement('label'); fixedLabel.className = 'fit-fixed-control'; fixedLabel.append(fixedInput, document.createTextNode(' Fixed'));
+      const label = document.createElement('label'); label.textContent = name; label.append(valueInput);
+      row.append(label, fixedLabel); this.parameterControls.appendChild(row);
+      this.parameterRows.push({ name, input: valueInput, fixed: fixedInput });
+      valueInput.addEventListener('input', () => this.recomputePreview());
+      fixedInput.addEventListener('change', () => this.recomputePreview());
+    }
+  }
+
+  private fitNonlinear(
+    xs: number[],
+    ys: number[],
+    autoGuess: number[],
+    fn: (x: number, p: number[]) => number,
+    maxIter = 80
+  ): { params: number[]; stdErr: number[] } {
+    const initial = autoGuess.map((guess, index) => {
+      const input = this.parameterRows[index]?.input;
+      if (!input || input.value.trim() === '') return guess;
+      const value = Number(input.value);
+      if (!Number.isFinite(value)) throw new Error(`Enter a finite starting value for parameter ${this.parameterRows[index].name}.`);
+      return value;
+    });
+    const fixed = initial.map((_, index) => Boolean(this.parameterRows[index]?.fixed.checked));
+    const freeIndices = initial.map((_, index) => index).filter((index) => !fixed[index]);
+    if (!freeIndices.length) return { params: initial, stdErr: initial.map(() => 0) };
+    const reducedFn = (x: number, free: number[]): number => {
+      const full = [...initial];
+      freeIndices.forEach((paramIndex, index) => { full[paramIndex] = free[index]; });
+      return fn(x, full);
+    };
+    const fitted = runLevenbergMarquardt(xs, ys, freeIndices.map((index) => initial[index]), reducedFn, maxIter);
+    const params = [...initial]; const stdErr = initial.map(() => 0);
+    freeIndices.forEach((paramIndex, index) => { params[paramIndex] = fitted.params[index]; stdErr[paramIndex] = fitted.stdErr[index]; });
+    return { params, stdErr };
   }
 
   private applyAnalysis(): void {
