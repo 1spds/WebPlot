@@ -1,10 +1,11 @@
 # Changelog
 
-Summary of notable milestones reconstructed from git history and release notes.
+Summary of stages of the application, reconstructed from git history and release notes.
 
 ## Unreleased
 
 ### Repository Cleanup
+
 - Normalized all text files to UTF-8 (no BOM) and LF line endings; added `.gitattributes` and `.editorconfig`.
 - Updated `.gitignore` to exclude `.obsidian/`, editor state, OS artifacts, logs, and build artifacts.
 - Added `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub CI workflow (`.github/workflows/ci.yml`).
@@ -15,6 +16,7 @@ Summary of notable milestones reconstructed from git history and release notes.
 ## v1.1
 
 ### Added
+
 - Multi-project workspaces with separate project content, browser-local IndexedDB autosave, and restore-on-reload. Portable `.wp.json` save/open remains available, with legacy `.owp.json` import support.
 - Singleton Settings, Help, and Profile utility tabs, persistent layout preferences, and a `Ctrl/Cmd + K` command search.
 - Contour plots and rotatable isometric surface plots for complete rectangular X/Y/Z grids.
@@ -25,6 +27,7 @@ Summary of notable milestones reconstructed from git history and release notes.
 - `PROJECT_LAYOUT.md`, documenting source responsibilities and the data-to-graph flow.
 
 ### Notes
+
 - The normality command is a Jarque–Bera approximation; Shapiro–Wilk is not implemented.
 - Surface plots use a rotatable isometric Canvas 2D projection.
 

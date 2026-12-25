@@ -122,6 +122,8 @@ export function createGraphFromSelection(options: {
     return graph;
   }
   const pairs = pairSelectedColumns(sheet, selectedColIds);
+  if (preset === 'multi-y' && pairs.length < 2) throw new Error('Multiple Y requires at least two selected Y columns and an X column.');
+  if (preset === 'box' && pairs.length < 1) throw new Error('Box Plot requires at least one selected Y column.');
 
   const pageId = `graph-${Date.now().toString(36)}`;
   const pageWidth = 900;
@@ -143,10 +145,13 @@ export function createGraphFromSelection(options: {
         return { plotType: 'line-symbol', showMarkers: true, fillArea: false };
       case 'column':
         return { plotType: 'column', showMarkers: false, fillArea: true };
+      case 'box':
+        return { plotType: 'box', showMarkers: false, fillArea: false };
       case 'area':
         return { plotType: 'area', showMarkers: false, fillArea: true };
       case 'line':
       case 'double-y':
+      case 'multi-y':
       case 'stacked-panels':
       default:
         return { plotType: 'line', showMarkers: false, fillArea: false };
@@ -334,7 +339,7 @@ export function createGraphFromSelection(options: {
   }
 
   // Preset C: Single-Layer Standard Graph (Line, Scatter, Line+Symbol, Column, Area)
-  const seriesList = pairs.map((p, idx) => buildSeriesNode(p, idx));
+  const seriesList = pairs.map((p, idx) => ({ ...buildSeriesNode(p, idx), ...(preset === 'box' ? { boxCategory: idx + 1, boxCount: pairs.length } : {}) }));
   const primaryX = pairs[0]?.xCol;
   const primaryY = pairs.length === 1 ? pairs[0].yCol : undefined;
 
@@ -372,6 +377,11 @@ export function createGraphFromSelection(options: {
   };
 
   fitLayerBounds(singleLayer, dataStore);
+  if (preset === 'box') {
+    singleLayer.xAxis.min = 0.5;
+    singleLayer.xAxis.max = pairs.length + 0.5;
+    singleLayer.xAxis.label = 'Series';
+  }
 
   return {
     id: pageId,

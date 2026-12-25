@@ -42,6 +42,8 @@ export class StatusBar {
   private rangeBadgeEl: HTMLDivElement;
   private rangeTextEl: HTMLSpanElement;
   private rescaleBtn: HTMLButtonElement;
+  private actionHint = '';
+  private hintTimer: number | undefined;
 
   constructor(options: StatusBarOptions) {
     this.store = options.store;
@@ -111,6 +113,13 @@ export class StatusBar {
     this.coordEl.textContent = `${prefix}X: ${fmtCoord(info.dataX)}   Y: ${fmtCoord(info.dataY)}`;
   }
 
+  public showActionHint(message: string): void {
+    this.actionHint = message;
+    this.syncFromStore();
+    window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => { this.actionHint = ''; this.syncFromStore(); }, 3200);
+  }
+
   private syncFromStore(): void {
     const activeTab = this.store.getActiveTab();
     if (!activeTab) return;
@@ -118,9 +127,9 @@ export class StatusBar {
     if (activeTab.kind === 'book') {
       const sheetInfo = this.store.getActiveSheet();
       const selCount = this.store.getSelectedColumnIds().length;
-      this.hintEl.textContent = sheetInfo
+      this.hintEl.textContent = this.actionHint || (sheetInfo
         ? `Workbook: ${sheetInfo.book.name}!${sheetInfo.sheet.name} (${sheetInfo.sheet.rowCount} rows) • ${selCount} column(s) selected — Choose a plot preset above or drop a CSV file anywhere`
-        : 'Workbook Mode';
+        : 'Workbook Mode');
       this.rangeBadgeEl.style.display = 'none';
       this.rescaleBtn.style.display = 'none';
       this.coordEl.textContent = '';
@@ -129,7 +138,7 @@ export class StatusBar {
 
     this.rescaleBtn.style.display = 'inline-block';
     const tool = this.store.getActiveTool();
-    this.hintEl.textContent = TOOL_HINTS[tool] ?? '';
+    this.hintEl.textContent = this.actionHint || TOOL_HINTS[tool] || '';
 
     const graph = this.store.getActiveGraph();
     const range = graph ? this.store.getRangeSelection(graph.id) : null;

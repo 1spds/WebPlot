@@ -272,6 +272,30 @@ function compileSurface(series: SeriesNode, layer: GraphLayer, xData: Float64Arr
   for (const cell of cells) out.push({ kind: 'polygon', nodeId: series.id, layerId: layer.id, role: 'data', points: cell.points, fill: cell.fill, stroke: '#334155', strokeWidth: 0.35, clipToLayer: true });
 }
 
+function quantile(sorted: number[], p: number): number {
+  const position = (sorted.length - 1) * p; const lo = Math.floor(position); const hi = Math.ceil(position);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (position - lo);
+}
+
+function compileBoxPlot(series: SeriesNode, seriesIndex: number, layer: GraphLayer, values: Float64Array, style: SeriesStyle, out: RenderPrimitive[]): void {
+  const sorted = Array.from(values).filter((value) => Number.isFinite(value) && (layer.yAxis.scale !== 'log10' || value > 0)).sort((a, b) => a - b);
+  if (sorted.length < 2) return;
+  const q1 = quantile(sorted, 0.25); const median = quantile(sorted, 0.5); const q3 = quantile(sorted, 0.75); const iqr = q3 - q1;
+  const lowFence = q1 - 1.5 * iqr; const highFence = q3 + 1.5 * iqr;
+  const low = sorted.find((value) => value >= lowFence) ?? sorted[0];
+  const high = [...sorted].reverse().find((value) => value <= highFence) ?? sorted[sorted.length - 1];
+  const category = series.boxCategory ?? seriesIndex + 1;
+  const x = layer.rect.x + forwardScale(category, layer.xAxis) * layer.rect.width;
+  const half = Math.max(6, Math.min(26, layer.rect.width / (Math.max(1, series.boxCount ?? 1) + 1) * 0.28));
+  const y = (value: number): number => layer.rect.y + (1 - forwardScale(value, layer.yAxis)) * layer.rect.height;
+  const emitLine = (x1: number, y1: number, x2: number, y2: number): void => out.push({ kind: 'line', nodeId: series.id, layerId: layer.id, role: 'data', x1, y1, x2, y2, stroke: style.strokeColor, strokeWidth: Math.max(1, style.strokeWidth), clipToLayer: true });
+  out.push({ kind: 'polygon', nodeId: series.id, layerId: layer.id, role: 'data', points: Float64Array.from([x-half,y(q3),x+half,y(q3),x+half,y(q1),x-half,y(q1)]), fill: style.markerFill || style.strokeColor, stroke: style.strokeColor, strokeWidth: Math.max(1, style.strokeWidth), clipToLayer: true });
+  emitLine(x, y(high), x, y(q3)); emitLine(x, y(q1), x, y(low));
+  emitLine(x-half*0.55, y(high), x+half*0.55, y(high)); emitLine(x-half*0.55, y(low), x+half*0.55, y(low));
+  emitLine(x-half, y(median), x+half, y(median));
+  for (const value of sorted) if (value < low || value > high) out.push({ kind: 'circle', nodeId: series.id, layerId: layer.id, role: 'data', cx: x, cy: y(value), radius: 2.5, fill: style.markerFill || style.strokeColor, stroke: style.strokeColor, strokeWidth: 0.8, clipToLayer: true });
+}
+
 function compileSeries(
   series: SeriesNode,
   seriesIndex: number,
@@ -301,6 +325,7 @@ function compileSeries(
     if (zData && plotType === 'surface') compileSurface(series, layer, xData, yData, zData, out);
     return;
   }
+  if (plotType === 'box') { compileBoxPlot(series, seriesIndex, layer, yData, style, out); return; }
 
   // 1. Confidence Interval Band (shaded polygon clipped to layer)
   if (ciLowData && ciHighData) {

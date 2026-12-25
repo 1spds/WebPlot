@@ -52,8 +52,10 @@ export type PlotPreset =
   | 'error-bar'
   | 'contour'
   | 'surface'
+  | 'box'
   | 'line-symbol'
   | 'double-y'
+  | 'multi-y'
   | 'stacked-panels'
   | 'column'
   | 'area';

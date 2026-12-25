@@ -12,6 +12,9 @@ import { makeColumnDataKey } from '../core/ProjectStore';
 import { jarqueBeraTest, oneWayAnova, welchTTest } from '../engines/analysis/Statistics';
 import { normalQuantile } from '../engines/analysis/Statistics';
 import { createGraphFromSelection } from '../core/PlotFactory';
+import { DisplayList } from '../core/coordinates';
+import { PlotPreset } from '../core/types';
+import { downloadPngFile } from '../engines/canvas/PngExporter';
 
 export class MenuBar {
   private container: HTMLElement;
@@ -22,7 +25,6 @@ export class MenuBar {
 
   private undoBtn!: HTMLButtonElement;
   private redoBtn!: HTMLButtonElement;
-  private csvInput!: HTMLInputElement;
   private projectInput!: HTMLInputElement;
   private searchDialog!: HTMLDialogElement;
   private searchInput!: HTMLInputElement;
@@ -32,6 +34,13 @@ export class MenuBar {
   private onNewProject: () => void;
   private onLoadProject?: (snapshot: ProjectSnapshot, title: string) => void;
   private onCloseProject?: (projectId: string) => void;
+  private getDisplayList: () => DisplayList | null;
+  private onStatusHint: (message: string) => void;
+  private graphExportDialog!: HTMLDialogElement;
+  private graphExportName!: HTMLInputElement;
+  private graphExportDpi!: HTMLInputElement;
+  private graphExportDpiRow!: HTMLDivElement;
+  private graphExportFormat: 'png' | 'pdf' = 'png';
 
   constructor(options: {
     container: HTMLElement;
@@ -42,6 +51,8 @@ export class MenuBar {
     onNewProject?: () => void;
     onLoadProject?: (snapshot: ProjectSnapshot, title: string) => void;
     onCloseProject?: (projectId: string) => void;
+    getDisplayList?: () => DisplayList | null;
+    onStatusHint?: (message: string) => void;
   }) {
     this.container = options.container;
     this.store = options.store;
@@ -51,6 +62,8 @@ export class MenuBar {
     this.onNewProject = options.onNewProject ?? (() => this.store.dispatch({ type: 'ADD_BOOK' }));
     this.onLoadProject = options.onLoadProject;
     this.onCloseProject = options.onCloseProject;
+    this.getDisplayList = options.getDisplayList ?? (() => null);
+    this.onStatusHint = options.onStatusHint ?? (() => undefined);
 
     this.render();
     this.syncState();
@@ -98,82 +111,61 @@ export class MenuBar {
       group.append(heading, controls); ribbon.append(group); return controls;
     };
 
-    const workbookGroup = section('WORKBOOK');
     const fileGroup = section('FILE');
+    const plotGroup = section('PLOT');
+    const fittingGroup = section('FITTING');
 
-    const newProjectBtn = this.makeButton('New Project', 'Create a separate blank project workspace', () => this.onNewProject());
-
-    const newBookBtn = this.makeButton('New Book', 'Add a new workbook tab', () => {
-      this.store.dispatch({ type: 'ADD_BOOK' });
-    });
-
-    this.csvInput = document.createElement('input');
-    this.csvInput.type = 'file';
-    this.csvInput.accept = '.csv,.tsv,.txt';
-    this.csvInput.style.display = 'none';
-    this.csvInput.addEventListener('change', () => this.handleCsvUpload());
-
-    const importCsvBtn = this.makeButton(
-      'Import CSV',
-      'Import CSV/TSV numerical data into a new workbook',
-      () => this.csvInput.click()
-    );
-
-    const saveBtn = this.makeButton(
-      'Save Project',
-      'Download complete workspace (.wp.json)',
-      () => this.handleSaveProject()
-    );
+    const newProjectBtn = this.makeButton('Add Project', 'Create a blank project with a new empty workbook', () => this.onNewProject());
 
     this.projectInput = document.createElement('input');
     this.projectInput.type = 'file';
     this.projectInput.accept = '.json,.wp.json,.owp.json';
     this.projectInput.style.display = 'none';
     this.projectInput.addEventListener('change', () => this.handleOpenProject());
+    const openBtn = this.makeButton('Open Project', 'Open a saved or shared WebPlot project file in a new project tab', () => this.projectInput.click());
 
-    const openBtn = this.makeButton(
-      'Open Project',
-      'Restore a saved .wp.json (or legacy .owp.json) workspace',
-      () => this.projectInput.click()
-    );
+    const exportMenu = document.createElement('details'); exportMenu.className = 'workbar-menu';
+    const exportSummary = document.createElement('summary'); exportSummary.className = 'menu-btn'; exportSummary.textContent = 'Export ▾';
+    const exportPanel = document.createElement('div'); exportPanel.className = 'workbar-menu-panel';
+    const exportProject = document.createElement('button'); exportProject.type = 'button'; exportProject.textContent = 'Project'; exportProject.title = 'Download the active project as .wp.json';
+    exportProject.onclick = () => { exportMenu.open = false; this.handleSaveProject(); };
+    const graphMenu = document.createElement('details'); graphMenu.className = 'workbar-submenu';
+    const graphSummary = document.createElement('summary'); graphSummary.textContent = 'Graph ▸';
+    const graphPanel = document.createElement('div'); graphPanel.className = 'workbar-menu-panel';
+    const pngItem = document.createElement('button'); pngItem.type = 'button'; pngItem.textContent = '.png'; pngItem.onclick = () => { exportMenu.open = false; graphMenu.open = false; this.openGraphExportDialog('png'); };
+    const pdfItem = document.createElement('button'); pdfItem.type = 'button'; pdfItem.textContent = '.pdf'; pdfItem.onclick = () => { exportMenu.open = false; graphMenu.open = false; this.openGraphExportDialog('pdf'); };
+    graphPanel.append(pngItem, pdfItem); graphMenu.append(graphSummary, graphPanel); exportPanel.append(exportProject, graphMenu); exportMenu.append(exportSummary, exportPanel);
+    fileGroup.append(newProjectBtn, openBtn, exportMenu, this.projectInput);
 
-    workbookGroup.append(newBookBtn, importCsvBtn, this.csvInput);
-    fileGroup.append(newProjectBtn, openBtn, saveBtn, this.projectInput);
-
-    const fittingGroup = section('FITTING');
-    const mathGroup = section('MATHEMATICS');
-    const statsGroup = section('STATISTICS');
+    const plotItems: Array<{ preset: PlotPreset; icon: string; label: string; help: string }> = [
+      { preset: 'scatter', icon: '●', label: 'Scatter', help: 'Plot selected Y columns as scatter points against X.' },
+      { preset: 'line', icon: '／', label: 'Line', help: 'Plot selected Y columns as connected lines against X.' },
+      { preset: 'line-symbol', icon: '•—', label: 'Line + Symbol', help: 'Plot connected lines and point symbols.' },
+      { preset: 'multi-y', icon: 'Y₂', label: 'Multiple Y', help: 'Plot multiple selected Y columns on one graph.' },
+      { preset: 'error-bar', icon: '⊥', label: 'Error Bar', help: 'Plot selected Y values with their Y error columns.' },
+      { preset: 'surface', icon: '◩', label: '3D', help: 'Create a rotatable isometric surface from selected X, Y, and Z data.' },
+      { preset: 'column', icon: '▥', label: 'Column', help: 'Plot selected Y columns as vertical bars.' },
+      { preset: 'box', icon: '▣', label: 'Box Plot', help: 'Summarize selected Y columns as median, quartile, and whisker boxes.' },
+    ];
+    for (const item of plotItems) {
+      const button = this.makeButton(item.icon, item.help, () => this.createPlot(item.preset, item.label));
+      button.classList.add('plot-icon-btn'); button.setAttribute('aria-label', item.label); button.title = `${item.label}: ${item.help}`;
+      plotGroup.append(button);
+    }
 
     const linearFitBtn = this.makeButton(
-      'Linear Fit',
-      'Linear or polynomial regression with 95% confidence band',
+      'Linear Fitting',
+      'Run a linear fit on the selected data',
       () => this.onOpenAnalysis('linear')
     );
-
-    const nlFitBtn = this.makeButton(
-      'Nonlinear Fit',
-      'Levenberg-Marquardt curve fitting: Gaussian, Lorentzian, exponential decay, Boltzmann sigmoid, and damped sine',
-      () => this.onOpenAnalysis('nonlinear')
-    );
-    const compareFitBtn = this.makeButton(
-      'Model Compare',
-      'Compare linear, polynomial, exponential, Gaussian, and damped-sine models with AICc',
-      () => this.onOpenAnalysis('model-compare')
-    );
-
-    const calculusBtn = this.makeButton(
-      'Integrate / Signal',
-      'Integration, Savitzky-Golay and moving-average smoothing, FFT low-pass, and derivatives',
-      () => this.onOpenAnalysis('calculus')
-    );
-
-    fittingGroup.append(linearFitBtn, nlFitBtn, compareFitBtn);
-    mathGroup.append(calculusBtn);
-    const correlationBtn = this.makeButton('Correlation', 'Pearson correlation for two selected worksheet columns', () => this.showCorrelation());
-    const inferentialBtn = this.makeButton('t-Test / ANOVA', 'Welch two-sample t-test for two selected columns; one-way ANOVA for three or more', () => this.showInferentialStats());
-    const normalityBtn = this.makeButton('Normality (JB)', 'Jarque-Bera normality approximation for the first selected numeric column', () => this.showNormality());
-    const qqBtn = this.makeButton('Q-Q Plot', 'Create a normal quantile plot from the first selected worksheet column', () => this.createQQPlot());
-    statsGroup.append(correlationBtn, inferentialBtn, normalityBtn, qqBtn);
+    const polynomialMenu = this.makeFitMenu('Polynomial ▾', [
+      ['Quadratic Fitting', 'poly2'], ['Cubic Fitting', 'poly3'], ['Enter Polynomial…', 'poly-custom'],
+    ]);
+    const curveMenu = this.makeFitMenu('Curve Fitting ▾', [
+      ['Exponential Decay', 'exp-decay'], ['Gaussian Peak', 'gaussian'], ['Lorentzian Peak', 'lorentzian'],
+      ['Boltzmann Sigmoid', 'boltzmann'], ['Damped Sine', 'damped-sine'], ['Enter Custom Function…', 'custom-function'],
+    ]);
+    fittingGroup.append(linearFitBtn, polynomialMenu, curveMenu);
 
     // History group on right
     const historyGroup = document.createElement('div');
@@ -188,6 +180,80 @@ export class MenuBar {
 
     historyGroup.append(this.undoBtn, this.redoBtn);
     topRow.append(historyGroup);
+    this.createGraphExportDialog();
+    this.container.addEventListener('click', (event) => {
+      if (!(event.target instanceof HTMLElement) || !event.target.closest('.workbar-menu')) {
+        this.container.querySelectorAll<HTMLDetailsElement>('.workbar-menu[open], .workbar-submenu[open]').forEach((menu) => { menu.open = false; });
+      }
+    });
+  }
+
+  private makeFitMenu(label: string, items: Array<[string, AnalysisMode]>): HTMLDetailsElement {
+    const menu = document.createElement('details'); menu.className = 'workbar-menu';
+    const summary = document.createElement('summary'); summary.className = 'menu-btn'; summary.textContent = label;
+    const panel = document.createElement('div'); panel.className = 'workbar-menu-panel';
+    for (const [itemLabel, mode] of items) {
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = itemLabel;
+      button.onclick = () => { menu.open = false; this.onOpenAnalysis(mode); };
+      panel.append(button);
+    }
+    menu.append(summary, panel); return menu;
+  }
+
+  private createPlot(preset: PlotPreset, label: string): void {
+    const active = this.store.getActiveSheet();
+    if (!active) { this.onStatusHint(`${label}: Open a workbook and select columns first.`); return; }
+    if (preset === 'multi-y' && this.store.getSelectedColumnIds().filter((id) => active.sheet.columns.some((col) => col.id === id && col.role !== 'X')).length < 2) {
+      window.alert('Select an X column and at least two Y columns for Multiple Y.'); return;
+    }
+    try {
+      const graph = createGraphFromSelection({ preset, graphName: `Graph${this.store.getGraphs().length + 1}`, bookId: active.book.id, sheet: active.sheet, selectedColIds: this.store.getSelectedColumnIds(), dataStore: this.dataStore });
+      this.store.dispatch({ type: 'CREATE_GRAPH', graph });
+      this.onStatusHint(`${label}: Created ${graph.name} from the selected worksheet columns.`);
+    } catch (error) { window.alert(error instanceof Error ? error.message : `Could not create ${label.toLowerCase()}.`); }
+  }
+
+  private createGraphExportDialog(): void {
+    this.graphExportDialog = document.createElement('dialog'); this.graphExportDialog.className = 'ow-modal graph-export-dialog';
+    const modal = document.createElement('div'); modal.className = 'ow-modal';
+    const header = document.createElement('div'); header.className = 'ow-modal-header'; header.innerHTML = '<strong>Export Graph</strong>';
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'ow-icon-btn'; close.textContent = '×'; close.onclick = () => this.graphExportDialog.close(); header.append(close);
+    const body = document.createElement('div'); body.className = 'ow-modal-body';
+    this.graphExportName = document.createElement('input'); this.graphExportName.className = 'ow-input'; this.graphExportName.value = 'WebPlot_Graph';
+    const nameLabel = document.createElement('label'); nameLabel.className = 'ow-field'; nameLabel.innerHTML = '<span>File name</span>'; nameLabel.append(this.graphExportName);
+    this.graphExportDpi = document.createElement('input'); this.graphExportDpi.className = 'ow-input'; this.graphExportDpi.type = 'number'; this.graphExportDpi.min = '72'; this.graphExportDpi.max = '1200'; this.graphExportDpi.step = '1'; this.graphExportDpi.value = '300';
+    this.graphExportDpiRow = document.createElement('div'); this.graphExportDpiRow.className = 'ow-field'; const dpiLabel = document.createElement('label'); dpiLabel.textContent = 'PNG resolution (DPI)'; dpiLabel.append(this.graphExportDpi); this.graphExportDpiRow.append(dpiLabel);
+    body.append(nameLabel, this.graphExportDpiRow);
+    const footer = document.createElement('div'); footer.className = 'ow-modal-footer';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ow-btn'; cancel.textContent = 'Cancel'; cancel.onclick = () => this.graphExportDialog.close();
+    const exportButton = document.createElement('button'); exportButton.type = 'button'; exportButton.className = 'ow-btn ow-btn-primary'; exportButton.textContent = 'Export'; exportButton.onclick = () => { void this.exportGraph(); };
+    footer.append(cancel, exportButton); modal.append(header, body, footer); this.graphExportDialog.append(modal); document.body.append(this.graphExportDialog);
+  }
+
+  private openGraphExportDialog(format: 'png' | 'pdf'): void {
+    if (!this.store.getActiveGraph()) { this.onStatusHint('Graph export: Open a graph first.'); return; }
+    this.graphExportFormat = format;
+    const graphName = this.store.getActiveGraph()?.name ?? 'WebPlot_Graph';
+    this.graphExportName.value = graphName;
+    this.graphExportDpiRow.style.display = format === 'png' ? '' : 'none';
+    const heading = this.graphExportDialog.querySelector('.ow-modal-header strong');
+    if (heading) heading.textContent = format === 'png' ? 'Export PNG' : 'Export PDF';
+    this.graphExportDialog.showModal();
+  }
+
+  private async exportGraph(): Promise<void> {
+    const name = this.graphExportName.value.trim().replace(/[\\/:*?"<>|]/g, '_') || 'WebPlot_Graph';
+    if (this.graphExportFormat === 'png') {
+      const displayList = this.getDisplayList();
+      const dpi = Number(this.graphExportDpi.value);
+      if (!displayList) { window.alert('The active graph is not ready to export.'); return; }
+      if (!Number.isFinite(dpi) || dpi < 72 || dpi > 1200) { window.alert('Choose a PNG resolution between 72 and 1200 DPI.'); return; }
+      try { await downloadPngFile(displayList, `${name}.png`, dpi); this.graphExportDialog.close(); }
+      catch (error) { window.alert(error instanceof Error ? error.message : 'PNG export failed.'); }
+      return;
+    }
+    const oldTitle = document.title; document.title = name;
+    this.graphExportDialog.close(); window.print(); document.title = oldTitle;
   }
 
   private showCorrelation(): void {

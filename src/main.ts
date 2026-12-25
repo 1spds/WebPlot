@@ -4,7 +4,6 @@ import { DataStore } from './engines/data/DataStore';
 import { StyleResolver } from './engines/property/StyleResolver';
 import { compileScene } from './engines/plotting/compileScene';
 import { Canvas2DRenderer } from './engines/canvas/Canvas2DRenderer';
-import { downloadPngFile } from './engines/canvas/PngExporter';
 import { importCsvToNewWorkbook } from './engines/data/CsvImporter';
 import {
   createInitialDemoProject,
@@ -12,7 +11,6 @@ import {
 } from './engines/data/ProjectSerializer';
 import { PointerController } from './engines/interaction/PointerController';
 import { MenuBar } from './ui/MenuBar';
-import { PlotBar } from './ui/PlotBar';
 import { TabBar } from './ui/TabBar';
 import { LeftToolbar } from './ui/LeftToolbar';
 import { WorkbookGrid } from './ui/WorkbookGrid';
@@ -64,7 +62,6 @@ function bootstrap(): void {
 
   // 2. Top Chrome Containers (MenuBar -> PlotBar -> Document TabBar)
   const menuHost = document.createElement('div');
-  const plotBarHost = document.createElement('div');
   const tabBarHost = document.createElement('div');
 
   // 3. Main 3-Column Body (LeftToolbar | Center Workspace | PropertyInspector)
@@ -105,12 +102,13 @@ function bootstrap(): void {
   // 4. Bottom Status Bar Host
   const statusHost = document.createElement('div');
 
-  app.append(menuHost, plotBarHost, tabBarHost, mainBody, statusHost);
+  app.append(menuHost, tabBarHost, mainBody, statusHost);
 
   // 5. Renderer & Scene Compilation Loop
   const renderer = new Canvas2DRenderer(canvas);
   let lastDisplayList: DisplayList | null = null;
   let splitViewActive = false;
+  let statusBar!: StatusBar;
 
   function renderGraphCanvas(): void {
     const graph = store.getActiveGraph();
@@ -221,6 +219,8 @@ function bootstrap(): void {
     },
     onLoadProject: (snapshot, title) => openProjectSnapshot(snapshot, title),
     onCloseProject: (projectId) => { projectSnapshots.delete(projectId); void persistence.remove(projectId).catch(() => undefined); },
+    getDisplayList: () => lastDisplayList,
+    onStatusHint: (message) => statusBar?.showActionHint(message),
   });
 
   void persistence.list().then((savedProjects) => {
@@ -245,21 +245,6 @@ function bootstrap(): void {
     persistenceRestoreComplete = true;
   }).catch(() => { persistenceRestoreComplete = true; });
 
-  new PlotBar({
-    container: plotBarHost,
-    store,
-    dataStore,
-    getDisplayList: () => lastDisplayList!,
-    onExportPng: () => {
-      if (!lastDisplayList) return;
-      const name = store.getActiveGraph()?.name ?? 'WebPlot_Figure';
-      void downloadPngFile(lastDisplayList, `${name}_300dpi.png`, 300);
-    },
-    onOpenAnalysis: (mode) => analysisDialog.open(mode),
-    onToggleSplitView: () => { splitViewActive = !splitViewActive; syncActiveView(); },
-    onPrintGraph: () => window.print(),
-  });
-
   new TabBar({
     container: tabBarHost,
     store,
@@ -269,6 +254,8 @@ function bootstrap(): void {
   new LeftToolbar({
     container: leftToolHost,
     store,
+    dataStore,
+    onStatusHint: (message) => statusBar.showActionHint(message),
   });
 
   new WorkbookGrid({
@@ -300,7 +287,7 @@ function bootstrap(): void {
     onOpenAnalysis: (mode) => analysisDialog.open(mode),
   });
 
-  const statusBar = new StatusBar({
+  statusBar = new StatusBar({
     container: statusHost,
     store,
     onRescale: () => {

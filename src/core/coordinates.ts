@@ -8,7 +8,7 @@ export type AxisScale = ScaleType;
 export type AxisPosition = 'bottom' | 'top' | 'left' | 'right';
 export type TickDirection = 'in' | 'out' | 'both' | 'none';
 export type LineDashPattern = 'solid' | 'dashed' | 'dotted' | 'dash-dot';
-export type SeriesPlotType = 'line' | 'scatter' | 'line-symbol' | 'column' | 'area' | 'contour' | 'surface';
+export type SeriesPlotType = 'line' | 'scatter' | 'line-symbol' | 'column' | 'area' | 'contour' | 'surface' | 'box';
 export type TextAlignMode = 'left' | 'center' | 'right' | 'start' | 'end';
 export type TextBaselineMode =
   | 'top'
@@ -78,6 +78,8 @@ export interface SeriesNode {
   highlightColor?: string;
   surfaceAzimuth?: number;
   surfaceElevation?: number;
+  boxCategory?: number;
+  boxCount?: number;
 }
 
 export interface AnnotationStyle {
